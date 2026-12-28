@@ -39,9 +39,9 @@ case "$SYS" in
     SDL="$ROOT/third_party/sdl2"; W_OUT="$OUT"
     if command -v cygpath > /dev/null; then SDL="$(cygpath -m "$SDL")"; W_OUT="$(cygpath -m "$OUT")"; fi
     "$CXX" -std=c++17 -O2 launcher/main.cpp launcher/platform.cpp launcher/ttf.cpp launcher/image.cpp -I"$SDL/include/SDL2" -L"$SDL/lib" -lmingw32 -lSDL2main -lSDL2 \
-      -lcomdlg32 -lshell32 -lole32 -mwindows -static-libgcc -static-libstdc++ -o "$W_OUT/RetourVersLePasse.exe" ;;
+      -lcomdlg32 -lshell32 -lole32 -mwindows -static-libgcc -static-libstdc++ -o "$W_OUT/launcher-windows.exe" ;;
 esac
-if [ ! -f "$OUT/launcher" ] && [ ! -f "$OUT/RetourVersLePasse.exe" ]; then echo "the launcher was not built"; ls -la "$OUT"; exit 1; fi
+if [ ! -f "$OUT/launcher" ] && [ ! -f "$OUT/launcher-windows.exe" ]; then echo "the launcher was not built"; ls -la "$OUT"; exit 1; fi
 
 echo "== the engine's sources (no game file)"
 STAGE="$OUT/moteur"
@@ -105,6 +105,8 @@ RUN
     PKG="$OUT/RetourVersLePasse"
     rm -rf "$PKG"; mkdir -p "$PKG"
     mv "$STAGE" "$PKG/moteur"
-    if [ -f "$OUT/launcher" ]; then mv "$OUT/launcher" "$PKG/RetourVersLePasse"; else mv "$OUT/RetourVersLePasse.exe" "$PKG/"; cp "$ROOT/third_party/sdl2/bin/SDL2.dll" "$PKG/" 2> /dev/null || true; fi
+    # (Git Bash takes "name" for "name.exe" too, so the Windows program is built under another name and named here)
+    if [ "$SYS" = Linux ]; then mv "$OUT/launcher" "$PKG/RetourVersLePasse"
+    else mv "$OUT/launcher-windows.exe" "$PKG/RetourVersLePasse.exe"; cp "$ROOT/third_party/sdl2/bin/SDL2.dll" "$PKG/"; fi
     echo "   $PKG" ;;
 esac
