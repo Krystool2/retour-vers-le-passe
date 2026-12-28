@@ -38,8 +38,12 @@ jobs:
       - name: Build the package
         shell: bash
         run: |
-          [ "${{ matrix.name }}" = windows ] && export CXX=g++
-          bash scripts/launcher.sh
+          if [ "${{ matrix.name }}" = windows ]; then
+            export CXX="$(command -v x86_64-w64-mingw32-g++ || command -v g++)"; echo "compiler: $CXX"; "$CXX" --version | head -n 1
+            bash -x scripts/launcher.sh; ls -la dist dist/RetourVersLePasse 2> /dev/null || true
+          else
+            bash scripts/launcher.sh
+          fi
       - name: Package (Windows .zip, macOS .dmg, Linux .AppImage)
         shell: bash
         run: |

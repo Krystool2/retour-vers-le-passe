@@ -84,6 +84,7 @@ __pycache__/
 /launcher/fonts.inc
 !/launcher/boutons/*.png
 !/launcher/boutons/clavier/*.png
+!/launcher/icone.png
 
 # macOS folder files, and the tools built or downloaded on the player's machine (Real-CUGAN is fetched by outils/agrandir.sh,
 # extraire and recadrer are built from their .cpp)
