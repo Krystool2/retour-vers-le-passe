@@ -10,6 +10,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winioctl.h>
 #include <commdlg.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -57,8 +58,8 @@ std::string shq(const std::string &s) {
     return o + "'";
 }
 
-// a program's whole output (for the dialogs)
-std::string output_of(const std::string &command) {
+// a program's whole output (for the dialogs, and the Mac's disc drives)
+[[maybe_unused]] std::string output_of(const std::string &command) {
     std::string out;
 #ifdef _WIN32
     FILE *p = _popen(command.c_str(), "r");
@@ -371,12 +372,25 @@ Job::Job(std::string title, std::string command, fs::path folder, std::map<std::
     });
 }
 
+Job::Job(std::string title, std::function<int(Job &)> work) : title_(std::move(title)) {
+    thread_ = std::thread([this, work = std::move(work)] {
+        result_ = work(*this);
+        running_ = false;
+    });
+}
+
+void Job::say(const std::string &line) {
+    std::lock_guard lock(m_);
+    lines_.push_back(line);
+}
+
 Job::~Job() {
     stop();
     if (thread_.joinable()) thread_.join();
 }
 
 void Job::stop() {
+    stop_ = true;
 #ifndef _WIN32
     if (running_.load() && pid_.load() > 0) kill(-static_cast<pid_t>(pid_.load()), SIGTERM), kill(static_cast<pid_t>(pid_.load()), SIGTERM);
 #endif
@@ -390,6 +404,158 @@ std::vector<std::string> Job::lines() {
 std::string Job::last_line() {
     std::lock_guard lock(m_);
     return lines_.empty() ? std::string() : lines_.back();
+}
+
+namespace {
+// how far a copy is, said every 64 MB
+void say_progress(Job &job, unsigned long long done, unsigned long long total) {
+    const unsigned long long mb = done >> 20;
+    job.say(total ? "Copie : " + std::to_string(mb) + " Mo sur " + std::to_string(total >> 20) + " Mo (" + std::to_string(done * 100 / total) + " %)"
+                  : "Copie : " + std::to_string(mb) + " Mo");
+}
+}  // namespace
+
+std::vector<Drive> disc_drives() {
+    std::vector<Drive> drives;
+#ifdef _WIN32
+    const DWORD mask = GetLogicalDrives();
+    for (int i = 0; i < 26; ++i) {
+        if (!(mask >> i & 1)) continue;
+        const std::wstring root = std::wstring(1, static_cast<wchar_t>(L'A' + i)) + L":\\";
+        if (GetDriveTypeW(root.c_str()) != DRIVE_CDROM) continue;
+        wchar_t name[MAX_PATH + 1] = {};
+        Drive d{std::string(1, static_cast<char>('A' + i)) + ":", ""};
+        if (GetVolumeInformationW(root.c_str(), name, MAX_PATH, nullptr, nullptr, nullptr, nullptr, 0)) d.disc = fs::path(name).u8string();
+        drives.push_back(d);
+    }
+#elif defined(__APPLE__)
+    // drutil names the drive's device when it holds a disc ("Name: /dev/disk4"); diskutil the disc's name
+    const std::string status = output_of("drutil status 2>/dev/null");
+    for (std::size_t at = status.find("/dev/disk"); at != std::string::npos; at = status.find("/dev/disk", at + 1)) {
+        std::size_t end = at + 9;
+        while (end < status.size() && std::isdigit(static_cast<unsigned char>(status[end]))) ++end;
+        Drive d{status.substr(at, end - at), ""};
+        const std::string info = output_of("diskutil info " + shq(d.device) + " 2>/dev/null");
+        if (const std::size_t v = info.find("Volume Name:"); v != std::string::npos) {
+            std::size_t b = info.find_first_not_of(' ', v + 12), e = info.find('\n', b);
+            if (b != std::string::npos) d.disc = info.substr(b, e == std::string::npos ? std::string::npos : e - b);
+        }
+        drives.push_back(d);
+    }
+#else
+    std::error_code ec;
+    for (const auto &entry : fs::directory_iterator("/sys/block", ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name.rfind("sr", 0) != 0) continue;
+        Drive d{"/dev/" + name, ""};
+        // the disc's name: the volume of an ISO 9660 disc, at byte 32808 (sector 16, its label at 40)
+        if (const int fd = open(d.device.c_str(), O_RDONLY | O_NONBLOCK); fd >= 0) {
+            char label[33] = {};
+            if (pread(fd, label, 32, 16 * 2048 + 40) == 32) {
+                std::string l(label);
+                while (!l.empty() && l.back() == ' ') l.pop_back();
+                d.disc = l;
+            }
+            close(fd);
+        }
+        drives.push_back(d);
+    }
+#endif
+    return drives;
+}
+
+int copy_disc(const Drive &drive, const fs::path &out, Job &job) {
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    const fs::path part = out.u8string() + ".partiel";
+#ifdef __APPLE__
+    // the system's disc imager reads the drive without administrator rights (as the Disk Utility does); a .cdr is the raw sectors,
+    // as an .iso
+    const fs::path cdr = part.u8string() + ".cdr";
+    fs::remove(cdr, ec);
+    const std::string device = drive.device.substr(5);  // disk4
+    FILE *p = popen(("hdiutil create -puppetstrings -srcdevice " + shq(device) + " -format UDTO -o " + shq(part.u8string()) + " 2>&1").c_str(), "r");
+    if (!p) return 126;
+    char buffer[512];
+    int last = -1;
+    while (std::fgets(buffer, sizeof buffer, p)) {
+        const std::string line = buffer;
+        if (line.rfind("PERCENT:", 0) == 0) {
+            const int percent = static_cast<int>(std::atof(line.c_str() + 8));
+            if (percent >= 0 && percent / 5 != last / 5) last = percent, job.say("Copie : " + std::to_string(percent) + " %");
+        } else if (line.find("rror") != std::string::npos || line.find("échec") != std::string::npos)
+            job.say(line.substr(0, line.find_last_not_of("\r\n") + 1));
+        if (job.stopping()) break;
+    }
+    const int status = pclose(p);
+    if (job.stopping() || status != 0 || !fs::exists(cdr)) {
+        fs::remove(cdr, ec);
+        return job.stopping() ? 130 : 1;
+    }
+    fs::rename(cdr, out, ec);
+    return ec ? 1 : 0;
+#else
+#ifdef _WIN32
+    const HANDLE h = CreateFileW((L"\\\\.\\" + fs::u8path(drive.device).wstring()).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                                 FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        job.say("Le lecteur " + drive.device + " ne s'ouvre pas (pas de disque ?).");
+        return 1;
+    }
+    GET_LENGTH_INFORMATION length{};
+    DWORD got = 0;
+    const unsigned long long total = DeviceIoControl(h, IOCTL_DISK_GET_LENGTH_INFO, nullptr, 0, &length, sizeof length, &got, nullptr) ? length.Length.QuadPart : 0;
+    const auto read_some = [&](char *to, unsigned want) -> long long {
+        DWORD n = 0;
+        return ReadFile(h, to, want, &n, nullptr) ? static_cast<long long>(n) : -1;
+    };
+#else
+    const int fd = open(drive.device.c_str(), O_RDONLY);
+    if (fd < 0) {
+        job.say("Le lecteur " + drive.device + " ne s'ouvre pas (pas de disque, ou pas le droit de le lire : groupe cdrom).");
+        return 1;
+    }
+    const off_t end = lseek(fd, 0, SEEK_END);
+    lseek(fd, 0, SEEK_SET);
+    const unsigned long long total = end > 0 ? static_cast<unsigned long long>(end) : 0;
+    const auto read_some = [&](char *to, unsigned want) -> long long { return static_cast<long long>(read(fd, to, want)); };
+#endif
+    std::vector<char> block(1 << 20);  // (a whole number of 2048-byte sectors)
+    unsigned long long done = 0;
+    int result = 0;
+    {
+        std::ofstream file(part, std::ios::binary | std::ios::trunc);
+        if (!file) result = 1, job.say("Impossible d'écrire " + part.u8string());
+        while (!result) {
+            if (job.stopping()) {
+                result = 130;
+                break;
+            }
+            const long long n = read_some(block.data(), static_cast<unsigned>(block.size()));
+            if (n < 0) {
+                job.say("Erreur de lecture du disque après " + std::to_string(done >> 20) + " Mo (rayé ou sale ?).");
+                result = 1;
+                break;
+            }
+            if (n == 0) break;
+            file.write(block.data(), n);
+            if ((done >> 26) != ((done + n) >> 26)) say_progress(job, done + n, total);
+            done += static_cast<unsigned long long>(n);
+        }
+        if (!file) result = result ? result : 1;
+    }
+#ifdef _WIN32
+    CloseHandle(h);
+#else
+    close(fd);
+#endif
+    if (result || done == 0) {
+        fs::remove(part, ec);
+        return result ? result : 1;
+    }
+    fs::rename(part, out, ec);
+    return ec ? 1 : 0;
+#endif
 }
 
 bool start(const std::vector<std::string> &args, const fs::path &folder, const std::map<std::string, std::string> &vars, const fs::path &log) {

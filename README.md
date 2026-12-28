@@ -21,6 +21,7 @@ Le projet ne contient **aucune donnée du jeu** : ni image disque, ni fichier du
 - « Options avancées » dans le menu pause, avec l'apparence du jeu : caméra libre, distance d'affichage, codes de triche de la version Wii, et plus
 - Cinématiques : un appui affiche « Passer », le bouton affiché les passe (ou appui long de 3 secondes, au choix)
 - Sauvegarde et chargement rapides (F5, F8)
+- Le lanceur copie le disque depuis un lecteur de DVD (ou prend une image .iso / .chd) et se met à jour depuis ce dépôt (bouton « Mettre à jour »)
 - Textes ajoutés disponibles dans les quatre langues du disque (français, anglais, espagnol, italien)
 
 ## Utilisation

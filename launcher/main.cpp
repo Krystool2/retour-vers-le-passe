@@ -35,6 +35,8 @@ namespace {
 constexpr const char *kAppName = "RETOUR VERS LE PASSE";
 constexpr const char *kSerial = "SLES-55172";
 constexpr const char *kVersion = "1.0";
+// where the updates come from (the button Mettre à jour): the project's GitHub repository, its main branch
+constexpr const char *kRepository = "Krystool2/retour-vers-le-passe";
 
 // --- the settings (launcher.ini in the data folder) ---
 struct Settings {
@@ -92,6 +94,13 @@ bool copy_engine(std::string &error) {
     std::ifstream(from / "VERSION") >> shipped;
     std::ifstream(engine() / "VERSION") >> here;
     if (!here.empty() && here == shipped) return true;
+    // an update from GitHub (MISE_A_JOUR) stays, as long as the application holds the same engine as when it was made
+    {
+        std::ifstream update(engine() / "MISE_A_JOUR");
+        std::string line;
+        while (std::getline(update, line))
+            if (line == "livre=" + shipped) return true;
+    }
     // file by file: a whole-folder copy over a folder that is already there fails on Windows ("File exists")
     std::error_code ec;
     fs::create_directories(engine(), ec);
@@ -119,7 +128,7 @@ bool copy_engine(std::string &error) {
 }
 
 // --- what is on the screen ---
-enum class Page { home, settings, tools, job, message };
+enum class Page { home, settings, tools, drives, job, message };
 
 struct Item {
     std::string text;
@@ -136,6 +145,7 @@ struct State {
     Page after_job = Page::home;
     std::string message_title, message, message_command;
     std::string notice;  // one line under the title of the home page
+    std::vector<platform::Drive> drives;  // the disc drives found (the page to pick one, when there are several)
     disc::Info disc_info;
     bool disc_checked = false;
     bool tools_tried = false;  // the launcher has just installed the tools (Windows, macOS), the build comes next
@@ -301,7 +311,7 @@ void start_job(const std::string &title, const std::string &command, Page after)
 
 void build() {
     if (g_set.iso.empty() || !g.disc_info.readable) {
-        show_message("Pas de disque", "Choisis d'abord l'image de ton disque (un fichier .iso ou .chd).");
+        show_message("Pas de disque", "Choisis d'abord l'image de ton disque (un fichier .iso ou .chd), ou copie le disque depuis ton lecteur.");
         return;
     }
     std::string error;
@@ -344,7 +354,7 @@ void build() {
     }
     if (platform::system_name() == "macos") {  // the same on a Mac: Apple's tools, Homebrew, then its packages, installed for the player
         if (std::system("xcode-select -p >/dev/null 2>&1") != 0) {
-            std::system("xcode-select --install >/dev/null 2>&1 &");
+            (void)!std::system("xcode-select --install >/dev/null 2>&1 &");
             show_message("Outils d'Apple", "Une fenêtre d'Apple propose d'installer les outils de développement : clique sur Installer, "
                                            "attends la fin (quelques minutes), puis relance la construction.");
             return;
@@ -363,7 +373,7 @@ void build() {
             }
             std::error_code ec;
             fs::permissions(script, fs::perms::owner_all, fs::perm_options::add, ec);
-            std::system(("open '" + script.u8string() + "'").c_str());
+            (void)!std::system(("open '" + script.u8string() + "'").c_str());
             show_message("Homebrew", "Une fenêtre du Terminal s'ouvre pour installer Homebrew : suis-la (elle demande le mot de passe de ta "
                                      "session et la touche Entrée), puis relance la construction.");
             return;
@@ -481,6 +491,27 @@ void install_texture_pack() {
                                        : "Aucune image (PNG, DDS ou JPG) dans ce dossier.");
 }
 
+// The disc itself, read from a drive into an image in the data folder, which then is the disc chosen
+const char *const kCopyTitle = "Copie du disque";
+fs::path copied_disc() { return g_data / "Disque" / (std::string(kSerial) + ".iso"); }
+void copy_disc(const platform::Drive &drive) {
+    g.job = std::make_unique<platform::Job>(kCopyTitle, [drive](platform::Job &job) {
+        job.say("Lecture du disque du lecteur " + drive.device + (drive.disc.empty() ? "" : " (" + drive.disc + ")") + " : quelques minutes.");
+        const int result = platform::copy_disc(drive, copied_disc(), job);
+        job.say(result == 0 ? "Copie terminée : " + copied_disc().u8string() : result == 130 ? "Copie arrêtée." : "La copie a échoué.");
+        return result;
+    });
+    g.after_job = Page::home;
+    g.page = Page::job;
+    g.selected = 0;
+}
+void pick_drive() {
+    g.drives = platform::disc_drives();
+    if (g.drives.empty()) show_message("Aucun lecteur", "Aucun lecteur de CD ou de DVD n'est branché. Branche-le, mets le disque du jeu dedans, puis réessaie.");
+    else if (g.drives.size() == 1) copy_disc(g.drives[0]);
+    else g.page = Page::drives, g.selected = 0;
+}
+
 void tool(const std::string &title, const std::string &command) {
     std::string error;
     if (!built() && !copy_engine(error)) {
@@ -494,6 +525,30 @@ std::string q(const fs::path &p) {
     std::string s = p.generic_u8string(), o = "'";
     for (char c : s) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
     return o + "'";
+}
+
+// The engine's sources brought up to date from GitHub (main branch), then the game built again. A private repository answers
+// only someone signed in with GitHub's own tool (gh auth login).
+const char *const kUpdateTitle = "Mise à jour";
+void update() {
+    std::string error;
+    if (!copy_engine(error)) {
+        show_message("Impossible", error);
+        return;
+    }
+    std::string shipped;
+    std::ifstream(platform::shipped_folder() / "moteur" / "VERSION") >> shipped;
+    const std::string script = std::string("set -e; API=https://api.github.com/repos/") + kRepository + "; H=(); "
+        "if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then H=(-H \"Authorization: Bearer $(gh auth token)\"); fi; "
+        "echo 'Recherche de la dernière version...'; "
+        "SHA=$(curl -fsSL \"${H[@]}\" \"$API/commits/main\" 2>/dev/null | sed -n 's/^  \"sha\": \"\\([0-9a-f]*\\)\".*/\\1/p' | head -n 1) || true; "
+        "if [ -z \"$SHA\" ]; then echo 'GitHub ne répond pas : pas d internet, ou le dépôt est encore privé (il faut alors être invité et connecté avec gh auth login).'; exit 2; fi; "
+        "HERE=$(sed -n 's/^version=//p' MISE_A_JOUR 2>/dev/null || true); "
+        "if [ \"$SHA\" = \"$HERE\" ]; then echo \"Déjà à jour (version ${SHA:0:7}).\"; exit 0; fi; "
+        "T=$(mktemp -d); echo \"Téléchargement de la version ${SHA:0:7}...\"; curl -fsSL \"${H[@]}\" -o \"$T/m.tgz\" \"$API/tarball/$SHA\"; "
+        "tar -xzf \"$T/m.tgz\" -C \"$T\"; D=$(find \"$T\" -mindepth 1 -maxdepth 1 -type d | head -n 1); cp -R \"$D\"/. ./; rm -rf \"$T\"; "
+        "printf 'livre=%s\\nversion=%s\\n' " + q(shipped) + " \"$SHA\" > MISE_A_JOUR; echo \"Mise à jour installée (version ${SHA:0:7}).\"";
+    start_job(kUpdateTitle, script, Page::home);
 }
 
 // --- the pages ---
@@ -517,12 +572,14 @@ void fill_items() {
                                    show_message("Ce n'est pas le bon disque", "Ce disque est " + g.disc_info.serial + ". Il faut Code Lyoko : Plongez vers l'infini, version européenne (" +
                                                                                kSerial + ").");
                            }});
+        g.items.push_back({"Copier mon disque depuis le lecteur", [](int d) { if (!d) pick_drive(); }});
         g.items.push_back({built() ? "Reconstruire le jeu" : "Réglages", [](int d) {
                                if (d) return;
                                if (built()) build();
                                else g.page = Page::settings, g.selected = 0;
                            }, !built() || have_disc});
         if (built()) g.items.push_back({"Réglages", [](int d) { if (!d) g.page = Page::settings, g.selected = 0; }});
+        g.items.push_back({"Mettre à jour", [](int d) { if (!d) update(); }});
         g.items.push_back({"Outils : textures et films", [](int d) { if (!d) g.page = Page::tools, g.selected = 0; }});
         g.items.push_back({"Ouvrir le dossier des données", [](int d) { if (!d) platform::open_in_file_browser(g_data); }});
         g.items.push_back({"Quitter", [](int d) { if (!d) g.quit = true; }});
@@ -578,6 +635,13 @@ void fill_items() {
         g.items.push_back({"Retour", [](int d) { if (!d) g.page = Page::home, g.selected = 0; }});
         break;
     }
+    case Page::drives:
+        for (const platform::Drive &drive : g.drives)
+            g.items.push_back({drive.device + "  " + (drive.disc.empty() ? "(pas de disque reconnu)" : drive.disc), [drive](int d) {
+                                   if (!d) copy_disc(drive);
+                               }});
+        g.items.push_back({"Retour", [](int d) { if (!d) g.page = Page::home, g.selected = 0; }});
+        break;
     case Page::job:
         g.items.push_back({g.job && g.job->running() ? "Arrêter" : "Retour", [](int d) {
                                if (d) return;
@@ -589,11 +653,24 @@ void fill_items() {
                                        for (const std::string &l : g.job->lines()) log << l << "\n";
                                    }
                                    const std::string title = g.job ? g.job->title() : "";
+                                   const bool installed = g.job && g.job->last_line().rfind("Mise à jour installée", 0) == 0;
                                    g.job.reset();
                                    g.page = g.after_job;
                                    g.selected = 0;
                                    if (!failed && title == "Construction du jeu") g.notice = "Le jeu est construit : appuie sur JOUER.";
+                                   if (!failed && title == kCopyTitle) {  // the copy is the disc now
+                                       g_set.iso = copied_disc().u8string();
+                                       save_settings();
+                                       check_disc();
+                                       if (g.disc_info.readable && g.disc_info.serial != kSerial)
+                                           show_message("Ce n'est pas le bon disque", "Ce disque est " + g.disc_info.serial + ". Il faut Code Lyoko : Plongez vers l'infini, version européenne (" + kSerial + ").");
+                                       else g.notice = "Disque copié : il est choisi.";
+                                   }
                                    if (title == "Installation des outils") build();  // the build follows, with the tools found again
+                                   if (!failed && title == kUpdateTitle && installed) {  // the new version is built (from the disc chosen)
+                                       if (!g_set.iso.empty() && g.disc_info.readable) build();
+                                       else g.notice = "Mise à jour installée : choisis ton disque pour construire le jeu.";
+                                   }
                                    if (failed && title == "Construction du jeu")
                                        show_message("La construction a échoué",
                                                     "Si les lignes parlaient d'outils manquants (missing, not found) : " + missing_tools_help() +
@@ -775,7 +852,7 @@ void notch(Canvas &c, int cx, int y, const std::string &title, int px) {
 }  // namespace look
 
 std::vector<SDL_Rect> g_hit;  // where each item is, for the mouse
-std::vector<std::string> g_activity = {"Interface prête.", "Choisis l'image .iso ou .chd de ton disque pour construire le jeu."};
+std::vector<std::string> g_activity = {"Interface prête.", "Choisis l'image .iso ou .chd de ton disque, ou copie le disque depuis ton lecteur, pour construire le jeu."};
 
 void draw(ui::Canvas &c, double seconds) {
     using namespace ui;
@@ -802,6 +879,7 @@ void draw(ui::Canvas &c, double seconds) {
     std::string notch_title = "Menu principal";
     if (g.page == Page::settings) notch_title = "Réglages";
     else if (g.page == Page::tools) notch_title = "Outils : textures et films";
+    else if (g.page == Page::drives) notch_title = "Choisir le lecteur";
     else if (g.page == Page::job && g.job) notch_title = g.job->title();
     else if (g.page == Page::message) notch_title = g.message_title;
     look::notch(c, mx + main_w / 2, my, notch_title, u * 13 / 10);

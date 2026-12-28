@@ -36,6 +36,11 @@ public:
     // `command` is given to the shell: bash on macOS and Linux, the bash the launcher installed on Windows. On Windows a command
     // that starts with "powershell:" goes to PowerShell instead (for installing the tools, before there is a bash).
     Job(std::string title, std::string command, fs::path folder, std::map<std::string, std::string> env);
+    // Work of the launcher's own, in its own thread: it says its lines with say() and looks at stopping(); what it returns is the
+    // result (0: done).
+    Job(std::string title, std::function<int(Job &)> work);
+    void say(const std::string &line);
+    bool stopping() const { return stop_.load(); }
     ~Job();
     bool running() const { return running_.load(); }
     int result() const { return result_.load(); }
@@ -51,8 +56,17 @@ private:
     std::atomic<bool> running_{true};
     std::atomic<int> result_{-1};
     std::atomic<long long> pid_{0};
+    std::atomic<bool> stop_{false};
     std::thread thread_;
 };
+
+// The disc drives (CD, DVD) and the name of the disc in each ("" when none or unknown): Windows D:, macOS /dev/disk4, Linux /dev/sr0.
+struct Drive {
+    std::string device, disc;
+};
+std::vector<Drive> disc_drives();
+// Copies the disc in `drive` sector by sector into the image `out` (an .iso), saying how far it is; 0 when done.
+int copy_disc(const Drive &drive, const fs::path &out, Job &job);
 
 // Starts the game and does not wait for it.
 bool start(const std::vector<std::string> &args, const fs::path &folder, const std::map<std::string, std::string> &env, const fs::path &log);
