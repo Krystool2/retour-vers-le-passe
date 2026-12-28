@@ -1,0 +1,31 @@
+gametitle=Code Lyoko - Plongez vers l'infini (SLES-55172)
+// la sauvegarde ne remplace plus la langue des voix
+patch=1,EE,204916F4,extended,00000000
+// la croix directionnelle ne fait plus marcher le personnage
+patch=1,EE,2049EFBC,extended,30420000
+patch=1,EE,2049EFD4,extended,30420000
+patch=1,EE,2049EFE8,extended,30420000
+patch=1,EE,2049EFFC,extended,30420000
+// 60 images par seconde: le mode americain du jeu, au complet (affichage et pas de temps)
+patch=1,EE,2048D970,extended,3442040D
+patch=1,EE,20572FE8,extended,4C534542
+patch=1,EE,20572FEC,extended,352D5345
+patch=1,EE,20572FF0,extended,32373135
+// plus de decalage d une ligne une image sur deux (jeu, puis films)
+patch=1,EE,204766B8,extended,AF808A3C
+patch=1,EE,2049DBAC,extended,30420000
+// ... ni sur les ecrans fixes (hauteur, puis position des deux moities)
+patch=1,EE,20473124,extended,24040001
+patch=1,EE,2047325C,extended,24060001
+patch=1,EE,204735A4,extended,24030001
+// les videos de transition (usine, ordinateur de Jeremy, concours) etaient ecartees avant la lecture: elles passent, comme sur Wii
+patch=1,EE,20540954,extended,00000000
+patch=1,EE,20540960,extended,00000000
+patch=1,EE,2054096C,extended,00000000
+patch=1,EE,20540978,extended,00000000
+patch=1,EE,20540984,extended,00000000
+patch=1,EE,20540990,extended,00000000
+patch=1,EE,2054099C,extended,00000000
+patch=1,EE,205409A8,extended,00000000
+// l'usine: le jeu attendait le college (1) juste avant, mais un chargement (16) passe entre les deux; la video d'entree et le dialogue de Jeremy (une fois) reviennent
+patch=1,EE,204F4068,extended,24020010

@@ -1,0 +1,2 @@
+Boutons : Mr. Breakfast's Free Prompts (CC0 1.0, domaine public), https://mrbreakfastsdelight.itch.io/mr-breakfasts-free-prompts
+Les boutons PlayStation colores sont redessines sur fond noir au chargement ; ps5_l1_noir et ps5_r1_noir sont ps5_l2_light et ps5_r2_light du pack (qui dessinent L1 et R1) passes en noir.
