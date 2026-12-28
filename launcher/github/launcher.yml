@@ -8,11 +8,12 @@ on:
 jobs:
   build:
     strategy:
+      fail-fast: false  # (one system that fails does not stop the others)
       matrix:
         include:
           - os: ubuntu-22.04
             name: linux
-          - os: macos-14
+          - os: macos-latest
             name: macos
           - os: windows-2022
             name: windows
@@ -29,11 +30,16 @@ jobs:
         if: matrix.name == 'windows'
         shell: bash
         run: |
-          curl -L -o sdl.zip https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-devel-2.30.9-mingw.zip
-          unzip -q sdl.zip && mkdir -p third_party && mv SDL2-2.30.9/x86_64-w64-mingw32 third_party/sdl2
+          curl -fL -o sdl.zip https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-devel-2.30.9-mingw.zip
+          7z x -y sdl.zip > /dev/null && mkdir -p third_party && mv SDL2-2.30.9/x86_64-w64-mingw32 third_party/sdl2
+          # the runner's MinGW compiler (C:\mingw64), and Python under the name the script uses
+          echo "/c/mingw64/bin" >> "$GITHUB_PATH"
+          command -v python3 > /dev/null || cp "$(command -v python)" "$(dirname "$(command -v python)")/python3.exe"
       - name: Build the package
         shell: bash
-        run: bash scripts/launcher.sh
+        run: |
+          [ "${{ matrix.name }}" = windows ] && export CXX=g++
+          bash scripts/launcher.sh
       - name: Package (Windows .zip, macOS .dmg, Linux .AppImage)
         shell: bash
         run: |
