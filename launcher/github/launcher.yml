@@ -30,8 +30,10 @@ jobs:
         if: matrix.name == 'windows'
         shell: bash
         run: |
-          curl -fL -o sdl.zip https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-devel-2.30.9-mingw.zip
-          7z x -y sdl.zip > /dev/null && mkdir -p third_party && mv SDL2-2.30.9/x86_64-w64-mingw32 third_party/sdl2
+          # unpacked outside the repository, so that nothing of it goes into the package's sources
+          T="$(cygpath -u "$RUNNER_TEMP")"
+          curl -fL -o "$T/sdl.zip" https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-devel-2.30.9-mingw.zip
+          (cd "$T" && 7z x -y sdl.zip > /dev/null) && mkdir -p third_party && mv "$T/SDL2-2.30.9/x86_64-w64-mingw32" third_party/sdl2
           # the runner's MinGW compiler (C:\mingw64), and Python under the name the script uses
           echo "/c/mingw64/bin" >> "$GITHUB_PATH"
           command -v python3 > /dev/null || cp "$(command -v python)" "$(dirname "$(command -v python)")/python3.exe"
@@ -40,7 +42,7 @@ jobs:
         run: |
           if [ "${{ matrix.name }}" = windows ]; then
             export CXX="$(command -v x86_64-w64-mingw32-g++ || command -v g++)"; echo "compiler: $CXX"; "$CXX" --version | head -n 1
-            bash -x scripts/launcher.sh; ls -la dist dist/RetourVersLePasse 2> /dev/null || true
+            bash scripts/launcher.sh
           else
             bash scripts/launcher.sh
           fi

@@ -35,10 +35,13 @@ case "$SYS" in
   Linux)
     "$CXX" -std=c++17 -O2 launcher/main.cpp launcher/platform.cpp launcher/ttf.cpp launcher/image.cpp $(sdl2-config --cflags --libs) -o "$OUT/launcher" ;;
   *)
-    SDL="$ROOT/third_party/sdl2"
+    # Windows paths (D:/a/...) for the MinGW compiler, which does not read Git Bash's /d/a/...
+    SDL="$ROOT/third_party/sdl2"; W_OUT="$OUT"
+    if command -v cygpath > /dev/null; then SDL="$(cygpath -m "$SDL")"; W_OUT="$(cygpath -m "$OUT")"; fi
     "$CXX" -std=c++17 -O2 launcher/main.cpp launcher/platform.cpp launcher/ttf.cpp launcher/image.cpp -I"$SDL/include/SDL2" -L"$SDL/lib" -lmingw32 -lSDL2main -lSDL2 \
-      -lcomdlg32 -lshell32 -lole32 -mwindows -static-libgcc -static-libstdc++ -o "$OUT/RetourVersLePasse.exe" ;;
+      -lcomdlg32 -lshell32 -lole32 -mwindows -static-libgcc -static-libstdc++ -o "$W_OUT/RetourVersLePasse.exe" ;;
 esac
+if [ ! -f "$OUT/launcher" ] && [ ! -f "$OUT/RetourVersLePasse.exe" ]; then echo "the launcher was not built"; ls -la "$OUT"; exit 1; fi
 
 echo "== the engine's sources (no game file)"
 STAGE="$OUT/moteur"
