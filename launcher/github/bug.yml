@@ -1,0 +1,37 @@
+name: Signaler un bug
+description: Un problème dans le jeu ou le lanceur Retour vers le Passé
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci ! Plus c'est précis, plus c'est facile à corriger. N'envoie jamais de fichier du jeu (image disque, textures, vidéos).
+  - type: dropdown
+    id: systeme
+    attributes:
+      label: Système
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: dropdown
+    id: controle
+    attributes:
+      label: Comment tu joues
+      options: [Souris et clavier, Manette Xbox, Manette PlayStation, Manette Nintendo, Steam Deck, Autre]
+  - type: textarea
+    id: quoi
+    attributes:
+      label: Ce qui se passe
+      description: Où tu étais dans le jeu (niveau, lieu), ce que tu as fait, ce qui s'est passé et ce que tu attendais.
+    validations:
+      required: true
+  - type: textarea
+    id: journal
+    attributes:
+      label: Journal
+      description: Le fichier construction.log ou le dernier ps2run_*.log du dossier des données (bouton « Ouvrir le dossier des données » du lanceur). Glisse-le ici.
+  - type: textarea
+    id: images
+    attributes:
+      label: Captures ou vidéo
+      description: Une capture d'écran aide beaucoup. Une sauvegarde d'état (F5) prise juste avant le bug aussi, si tu peux la partager.
