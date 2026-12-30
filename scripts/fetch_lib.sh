@@ -45,3 +45,28 @@ fetch_download() {
   echo "  To get it by hand: open that link in a browser, save the file as $fd_name, put it into $fd_show, then run this again (in the app: press Try again)." >&2
   return 1
 }
+
+# fetch_unzip <folder> <zip file name in it>: unpacks a zip inside its folder, trying in turn: unzip, Windows' own tar.exe
+# (bsdtar reads zips), a bsdtar on the PATH, Python, then PowerShell. Each one only counts if it worked: Git for Windows
+# puts its GNU tar first on the PATH, which does not read zips, and the app can start bash without SYSTEMROOT, so the
+# Windows folder is also looked for under its other names (a player's build stopped at "does not look like a tar archive").
+fetch_unzip() {
+  fu_dir=$1; fu_name=$2
+  if command -v unzip > /dev/null && (cd "$fu_dir" && unzip -o -q "$fu_name"); then return 0; fi
+  for fu_win in "${SYSTEMROOT:-}" "${SystemRoot:-}" "${WINDIR:-}" "${windir:-}" /c/Windows; do
+    [ -n "$fu_win" ] || continue
+    fu_tar="$(cygpath -u "$fu_win" 2> /dev/null || printf %s "$fu_win")/System32/tar.exe"
+    if [ -f "$fu_tar" ] && (cd "$fu_dir" && "$fu_tar" -xf "$fu_name"); then return 0; fi
+  done
+  if tar --version 2> /dev/null | grep -q bsdtar && (cd "$fu_dir" && tar -xf "$fu_name"); then return 0; fi
+  for fu_py in python3 python py; do
+    if command -v "$fu_py" > /dev/null &&
+       (cd "$fu_dir" && "$fu_py" -I -c "import zipfile,sys;zipfile.ZipFile(sys.argv[1]).extractall('.')" "$fu_name") 2> /dev/null; then return 0; fi
+  done
+  for fu_ps in powershell.exe pwsh.exe; do
+    if command -v "$fu_ps" > /dev/null &&
+       (cd "$fu_dir" && "$fu_ps" -NoProfile -NonInteractive -Command "Expand-Archive -Force -LiteralPath '$fu_name' -DestinationPath '.'"); then return 0; fi
+  done
+  echo "could not unpack $fu_dir/$fu_name (no unzip, Windows tar.exe, Python or PowerShell worked)" >&2
+  return 1
+}
