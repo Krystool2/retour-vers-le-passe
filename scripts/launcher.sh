@@ -38,8 +38,12 @@ case "$SYS" in
     # Windows paths (D:/a/...) for the MinGW compiler, which does not read Git Bash's /d/a/...
     SDL="$ROOT/third_party/sdl2"; W_OUT="$OUT"
     if command -v cygpath > /dev/null; then SDL="$(cygpath -m "$SDL")"; W_OUT="$(cygpath -m "$OUT")"; fi
-    "$CXX" -std=c++17 -O2 launcher/main.cpp launcher/platform.cpp launcher/ttf.cpp launcher/image.cpp -I"$SDL/include/SDL2" -L"$SDL/lib" -lmingw32 -lSDL2main -lSDL2 \
-      -lcomdlg32 -lshell32 -lole32 -mwindows -static-libgcc -static-libstdc++ -o "$W_OUT/launcher-windows.exe" ;;
+    "$CXX" -std=c++17 -O2 launcher/main.cpp launcher/platform.cpp launcher/ttf.cpp launcher/image.cpp -I"$SDL/include/SDL2" -static -lmingw32 "$SDL/lib/libSDL2main.a" "$SDL/lib/libSDL2.dll.a" \
+      -lcomdlg32 -lshell32 -lole32 -mwindows -o "$W_OUT/launcher-windows.exe"
+    # everything of the compiler inside the program (libstdc++, libgcc, winpthread): only SDL2.dll goes beside it
+    if command -v objdump > /dev/null && objdump -p "$OUT/launcher-windows.exe" | grep -i "DLL Name" | grep -i -v -E "SDL2|KERNEL32|USER32|ADVAPI32|SHELL32|ole32|comdlg32|msvcrt|api-ms-win|ucrtbase|GDI32|IMM32|WINMM|VERSION|SETUPAPI|OLEAUT32"; then
+      echo "the launcher needs a DLL that the package does not hold"; exit 1
+    fi ;;
 esac
 if [ ! -f "$OUT/launcher" ] && [ ! -f "$OUT/launcher-windows.exe" ]; then echo "the launcher was not built"; ls -la "$OUT"; exit 1; fi
 
