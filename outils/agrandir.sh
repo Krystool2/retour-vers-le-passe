@@ -10,20 +10,23 @@ for b in /opt/homebrew/bin "$HOME/.homebrew/bin" "$HOME/homebrew/bin" /usr/local
   [ -d "$b" ] && PATH="$PATH:$b"
 done
 if ! command -v ffmpeg > /dev/null; then
+  [ "$CUGAN_OS" = windows ] && fin "ffmpeg est introuvable : relance Construire le jeu, il installe ffmpeg."
   command -v brew > /dev/null || fin "Homebrew est introuvable."
   echo "== Installation de ffmpeg (une seule fois)"
   brew install ffmpeg || fin "Homebrew n'a pas pu installer ffmpeg."
 fi
 
 # the tool, downloaded once (github.com/nihui/realcugan-ncnn-vulkan)
-CUGAN=$(find "$OUTIL" -name realcugan-ncnn-vulkan -type f 2> /dev/null | head -1)
+CUGAN=$(find "$OUTIL" \( -name realcugan-ncnn-vulkan -o -name realcugan-ncnn-vulkan.exe \) -type f 2> /dev/null | head -1)
 if [ -z "$CUGAN" ]; then
   echo "== Telechargement de Real-CUGAN (une seule fois)"
   URL=$(curl -sL https://api.github.com/repos/nihui/realcugan-ncnn-vulkan/releases/latest | grep -o "https://[^\"]*${CUGAN_OS}\\.zip" | head -1)
   [ -n "$URL" ] || fin "Impossible de trouver Real-CUGAN sur GitHub (pas d'internet ?)."
   mkdir -p "$OUTIL" && curl -L --fail -o "$OUTIL/cugan.zip" "$URL" || fin "Le telechargement a echoue."
-  (cd "$OUTIL" && unzip -q -o cugan.zip && rm cugan.zip) || fin "Le fichier telecharge est abime."
-  CUGAN=$(find "$OUTIL" -name realcugan-ncnn-vulkan -type f | head -1)
+  # unzip, or on Windows the system's tar.exe, Python or PowerShell (scripts/fetch_lib.sh)
+  here="$(cd "$(dirname "$0")/.." && pwd)"; . "$here/scripts/fetch_lib.sh"
+  { fetch_unzip "$OUTIL" cugan.zip && rm "$OUTIL/cugan.zip"; } || fin "Le fichier telecharge est abime."
+  CUGAN=$(find "$OUTIL" \( -name realcugan-ncnn-vulkan -o -name realcugan-ncnn-vulkan.exe \) -type f | head -1)
   [ -n "$CUGAN" ] || fin "Real-CUGAN est introuvable apres le telechargement."
   chmod +x "$CUGAN"
   xattr -dr com.apple.quarantine "$OUTIL" 2> /dev/null

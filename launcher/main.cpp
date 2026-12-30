@@ -410,8 +410,9 @@ void build() {
            " --native-only --rounds 12 --pnach corrections/" + std::to_string(g_set.hz) + "hz.pnach; ";
     // zlib where the system has it (macOS, Linux); on Windows the tools carry what they need of it (outils/zlib_secours.hpp)
     const std::string z = platform::system_name() == "windows" ? "" : " -lz";
-    cmd += "echo '== Outils des films et des textures'; c++ -std=c++20 -O2 -Ipcsx2-gs/3rdparty/include outils/extraire.cpp" + z + " -o outils/extraire; "
-           "c++ -std=c++20 -O2 outils/recadrer.cpp" + z + " -o outils/recadrer; echo '== Termine'";
+    cmd += "echo '== Outils des films et des textures'; CXX=$(command -v clang++ || command -v c++ || command -v g++); "
+           "\"$CXX\" -std=c++20 -O2 -Ipcsx2-gs/3rdparty/include outils/extraire.cpp" + z + " -o outils/extraire; "
+           "\"$CXX\" -std=c++20 -O2 outils/recadrer.cpp" + z + " -o outils/recadrer; echo '== Termine'";
     (void)bash_ok;
     start_job("Construction du jeu", cmd, Page::home);
 }
@@ -518,7 +519,14 @@ void tool(const std::string &title, const std::string &command) {
         show_message("Impossible", error);
         return;
     }
-    start_job(title, command, Page::tools);
+    // the film and texture tools are built at the end of the game's build; one that is missing (that step failed, or the game
+    // was built before it existed) is built here first, with the compiler the build found (clang++ from llvm-mingw on Windows)
+    const std::string z = platform::system_name() == "windows" ? "" : " -lz";
+    const std::string make =
+        "CXX=$(command -v clang++ || command -v c++ || command -v g++); [ -n \"$CXX\" ] || { echo 'Aucun compilateur C++ : lance d abord Construire le jeu.'; exit 1; }; "
+        "for t in extraire recadrer; do if [ ! -f outils/$t ] && [ ! -f outils/$t.exe ]; then echo \"== Fabrication de l outil $t (une seule fois)\"; "
+        "\"$CXX\" -std=c++20 -O2 -Ipcsx2-gs/3rdparty/include outils/$t.cpp" + z + " -o outils/$t || exit 1; fi; done; ";
+    start_job(title, make + command, Page::tools);
 }
 
 std::string q(const fs::path &p) {
