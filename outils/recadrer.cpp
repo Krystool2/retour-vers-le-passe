@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-#include <zlib.h>
+#include "zlib_secours.hpp"
 
 namespace fs = std::filesystem;
 using Bytes = std::vector<std::uint8_t>;

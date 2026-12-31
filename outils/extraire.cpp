@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include <zlib.h>
+#include "zlib_secours.hpp"
 
 #define XXH_INLINE_ALL
 #include "xxhash.h"
