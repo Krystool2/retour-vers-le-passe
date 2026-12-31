@@ -655,7 +655,10 @@ void fill_items() {
         const fs::path films = g_data / "Cinematiques";
         g.items.push_back({"Installer un pack de textures", [](int d) { if (!d) install_texture_pack(); }});
         g.items.push_back({"Extraire les textures du disque", [](int d) {
-                               if (!d) tool("Extraction des textures", "outils/extraire textures " + q(fs::u8path(disc_path())) + " " + q(g_data / "Textures"));
+                               if (!d) tool("Extraction des textures", "outils/extraire textures " + q(fs::u8path(disc_path())) + " " + q(g_data / "Textures" / kSerial));
+                           }, built()});
+        g.items.push_back({"Agrandir les textures (Real-CUGAN, x2)", [](int d) {
+                               if (!d) tool("Agrandissement des textures", "bash outils/agrandir_textures.sh " + q(g_data / "Textures" / kSerial) + " 2");
                            }, built()});
         g.items.push_back({"Extraire les films du disque", [films](int d) {
                                if (!d) tool("Extraction des films", "outils/extraire videos " + q(fs::u8path(disc_path())) + " " + q(films) + " \"$(command -v ffmpeg)\" 60");
