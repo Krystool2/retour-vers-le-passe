@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "zlib_secours.hpp"
+#include "commande.hpp"
 
 #define XXH_INLINE_ALL
 #include "xxhash.h"
@@ -376,7 +377,7 @@ int videos(Disc &disc, const fs::path &out, const std::string &ffmpeg, bool pal,
         if (!split(disc.get(path), m2v, wav, 1)) { ++failed; continue; }
         const std::string command = quoted(ffmpeg) + " -nostdin -v error -y -r " + (pal ? "25" : "30000/1001") + " -i " + quoted(m2v.string()) + " -i " + quoted(wav.string()) +
                                     " -c:v libx264 -preset medium -crf 10 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart " + quoted(part.string());
-        if (std::system(command.c_str()) == 0 && fs::exists(part)) {
+        if (commande::run(command) == 0 && fs::exists(part)) {
             fs::rename(part, mp4, ec);
             ++done;
         } else

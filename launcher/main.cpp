@@ -657,14 +657,19 @@ void fill_items() {
         g.items.push_back({"Extraire les textures du disque", [](int d) {
                                if (!d) tool("Extraction des textures", "outils/extraire textures " + q(fs::u8path(disc_path())) + " " + q(g_data / "Textures" / kSerial));
                            }, built()});
-        g.items.push_back({"Agrandir les textures (Real-CUGAN, x2)", [](int d) {
-                               if (!d) tool("Agrandissement des textures", "bash outils/agrandir_textures.sh " + q(g_data / "Textures" / kSerial) + " 2");
+        // x2, x3 or x4, chosen with left and right like a setting; choosing the line starts it
+        static int tex_scale = 2, film_scale = 2;
+        auto step = [](int &v, int d) { v = 2 + ((v - 2 + (d < 0 ? 2 : 1)) % 3); };
+        g.items.push_back({"Agrandir les textures (Real-CUGAN) :  < x" + std::to_string(tex_scale) + " >", [step](int d) {
+                               if (d) return step(tex_scale, d);
+                               tool("Agrandissement des textures", "bash outils/agrandir_textures.sh " + q(g_data / "Textures" / kSerial) + " " + std::to_string(tex_scale));
                            }, built()});
         g.items.push_back({"Extraire les films du disque", [films](int d) {
                                if (!d) tool("Extraction des films", "outils/extraire videos " + q(fs::u8path(disc_path())) + " " + q(films) + " \"$(command -v ffmpeg)\" 60");
                            }, built()});
-        g.items.push_back({"Agrandir les films (Real-CUGAN, x2)", [films](int d) {
-                               if (!d) tool("Agrandissement des films", "printf '2\\n\\n' | bash outils/agrandir.sh " + q(films));
+        g.items.push_back({"Agrandir les films (Real-CUGAN) :  < x" + std::to_string(film_scale) + " >", [films, step](int d) {
+                               if (d) return step(film_scale, d);
+                               tool("Agrandissement des films", "printf '" + std::to_string(film_scale) + "\\n\\n' | bash outils/agrandir.sh " + q(films));
                            }, built()});
         g.items.push_back({"Recadrer les films en 16:9", [films](int d) {
                                if (!d) tool("Recadrage des films", "outils/recadrer " + q(films / "upscalees") + " " + q(films / "originales") + " " + q(films / "16-9") +
@@ -1226,7 +1231,10 @@ int main(int, char **) {
                         g.selected = static_cast<int>(i);
                         if (e.type == SDL_MOUSEBUTTONDOWN) {
                             // a click on the left third of a setting goes back, elsewhere forward
-                            choose(e.button.button == SDL_BUTTON_RIGHT ? -1 : g.page == Page::settings ? (mx < r.x + r.w / 3 ? -1 : 1) : 0);
+                            // a line with a choice in it (< x2 >) on the tools page: a click on its right third changes the choice
+                            const bool choice = g.items[i].text.find(" < x") != std::string::npos;
+                            choose(e.button.button == SDL_BUTTON_RIGHT ? -1 : g.page == Page::settings ? (mx < r.x + r.w / 3 ? -1 : 1)
+                                                                       : choice && mx > r.x + 2 * r.w / 3 ? 1 : 0);
                         }
                     }
                 }

@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "zlib_secours.hpp"
+#include "commande.hpp"
 
 namespace fs = std::filesystem;
 using Bytes = std::vector<std::uint8_t>;
@@ -96,11 +97,12 @@ struct Film {
 double rate(const std::string &ffprobe, const fs::path &file) {
     const std::string cmd = quoted(ffprobe) + " -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 " + quoted(file.string());
     double fps = 0;
-    if (std::FILE *p = popen(cmd.c_str(), "r")) {
+    commande::Pipe pipe;
+    if (std::FILE *p = commande::open(cmd, pipe)) {
         unsigned a = 0, b = 1;
         if (std::fscanf(p, "%u/%u", &a, &b) == 2 && b) fps = static_cast<double>(a) / b;
-        pclose(p);
     }
+    commande::close(pipe);
     return fps > 1 ? fps : 30;
 }
 
@@ -109,7 +111,8 @@ bool analyse(const std::string &ffmpeg, const std::string &ffprobe, const fs::pa
     film.fps = rate(ffprobe, file);
     const std::string cmd = quoted(ffmpeg) + " -nostdin -v error -i " + quoted(file.string()) + " -an -sn -vf scale=" + std::to_string(kW) + ":" +
                             std::to_string(kH) + ":flags=area,format=rgb24 -f rawvideo - 2>/dev/null";
-    std::FILE *p = popen(cmd.c_str(), "r");
+    commande::Pipe pipe;
+    std::FILE *p = commande::open(cmd, pipe);
     if (!p) return false;
     Bytes rgb(kW * kH * 3), gray(kW * kH), last(kW * kH);
     std::vector<double> rows(kH, 0.0);       // what there is, row by row, in the current shot
@@ -163,7 +166,7 @@ bool analyse(const std::string &ffmpeg, const std::string &ffprobe, const fs::pa
         last = gray;
         ++frame;
     }
-    pclose(p);
+    commande::close(pipe);
     close_shot(frame);
     film.frames = frame;
     return frame > 0;
@@ -244,7 +247,7 @@ bool encode(const std::string &ffmpeg, const fs::path &source, const std::vector
     const fs::path part = out.string() + ".part.mp4";
     const std::string cmd = quoted(ffmpeg) + " -nostdin -v error -y -i " + quoted(source.string()) + " -map 0:v:0 -map 0:a? -vf " + quoted(filter) +
                             " -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -c:a copy -movflags +faststart " + quoted(part.string());
-    if (std::system(cmd.c_str()) != 0) {
+    if (commande::run(cmd) != 0) {
         std::error_code ec;
         fs::remove(part, ec);
         return false;
@@ -261,7 +264,7 @@ bool widen(const std::string &ffmpeg, const fs::path &source, const fs::path &ou
     const std::string cmd = quoted(ffmpeg) + " -nostdin -v error -y -i " + quoted(source.string()) + " -filter_complex " + quoted(filter) +
                             " -map '[v]' -map 0:a? -c:v libx264 -preset veryfast -crf 16 -c:a copy -movflags +faststart " + quoted(part.string());
     std::error_code ec;
-    if (std::system(cmd.c_str()) != 0) {
+    if (commande::run(cmd) != 0) {
         fs::remove(part, ec);
         return false;
     }
