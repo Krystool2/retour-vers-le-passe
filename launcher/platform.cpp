@@ -248,6 +248,41 @@ void open_in_file_browser(const fs::path &folder) {
 #endif
 }
 
+fs::path launcher_location() {
+#ifdef _WIN32
+    return program_folder();
+#elif defined(__APPLE__)
+    const fs::path here = program_folder();  // .../Retour vers le Passe.app/Contents/MacOS
+    return here.filename() == "MacOS" ? here.parent_path().parent_path() : fs::path();
+#else
+    return env("APPIMAGE");
+#endif
+}
+
+std::string launcher_version() {
+    std::string v;
+    std::ifstream(shipped_folder() / "version-lanceur.txt") >> v;
+    return v;
+}
+
+void relaunch() {
+#ifdef _WIN32
+    const std::wstring exe = (program_folder() / "RetourVersLePasse.exe").wstring();
+    ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, program_folder().wstring().c_str(), SW_SHOWNORMAL);
+#elif defined(__APPLE__)
+    (void)!std::system(("open -n " + shq(launcher_location().u8string()) + " &").c_str());
+#else
+    (void)!std::system(("(sleep 1; " + shq(launcher_location().u8string()) + ") >/dev/null 2>&1 &").c_str());
+#endif
+}
+
+void remove_old_launcher() {
+#ifdef _WIN32
+    std::error_code ec;
+    for (const char *f : {"RetourVersLePasse.exe.ancien", "SDL2.dll.ancien"}) fs::remove(program_folder() / f, ec);
+#endif
+}
+
 void open_url(const std::string &url) {
 #ifdef _WIN32
     ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);

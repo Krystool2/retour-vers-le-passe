@@ -22,6 +22,12 @@ fs::path data_folder();
 // The folder the launcher's own files came with (the engine's sources, the corrections, the tools): next to the program, or in the
 // app bundle's Resources on macOS.
 fs::path shipped_folder();
+// What the "Mettre à jour" button replaces: the folder of RetourVersLePasse.exe (Windows), the .app (macOS), the .AppImage
+// file (Linux, empty when the launcher does not run from one). The version of the launcher, from its package (empty when built by hand).
+fs::path launcher_location();
+std::string launcher_version();
+void relaunch();            // starts the launcher again (after it replaced itself)
+void remove_old_launcher(); // what a self-update set aside (Windows cannot delete a running program, only rename it)
 
 // The user picks a disc image; empty when they give up. On macOS a system dialog (osascript), on Linux zenity or kdialog, on Windows
 // the common file dialog.

@@ -537,6 +537,43 @@ std::string q(const fs::path &p) {
 
 // The engine's sources brought up to date from GitHub (main branch), then the game built again. A private repository answers
 // only someone signed in with GitHub's own tool (gh auth login).
+// The launcher replaces itself with the one of GitHub's latest release, when that one is newer than its own (the version
+// written into its package). Windows: the running program and SDL2.dll can be renamed but not overwritten, so they are set
+// aside (removed at the next start). macOS: the .app is swapped. Linux: the .AppImage file is swapped. A launcher built by
+// hand (no version) is left alone. "relancer" in the data folder tells the launcher to start the new one.
+std::string launcher_update_step() {
+    const std::string os = platform::system_name();
+    const std::string asset = "RetourVersLePasse-" + std::string(os == "windows" ? "windows.zip" : os == "macos" ? "macos.dmg" : "linux.AppImage");
+    const std::string mine = platform::launcher_version();
+    const fs::path where = platform::launcher_location();
+    std::string s = "L_MINE=" + q(mine) + "; L_WHERE=" + q(where) + "; L_DATA=" + q(g_data) + "; rm -f \"$L_DATA/relancer\"; "
+        "REL=$(curl -fsSL \"${H[@]}\" \"$API/releases/latest\" 2>/dev/null || true); "
+        "L_TAG=$(printf '%s\n' \"$REL\" | sed -n 's/^ *\"tag_name\": *\"\\([^\"]*\\)\".*/\\1/p' | head -n 1); "
+        "L_URL=$(printf '%s\n' \"$REL\" | grep -o 'https://[^\"]*/" + asset + "' | head -n 1); "
+        "if [ -z \"$L_MINE\" ] || [ -z \"$L_WHERE\" ]; then echo 'Lanceur : construit à la main, il ne se met pas à jour tout seul.'; "
+        "elif [ -z \"$L_TAG\" ] || [ -z \"$L_URL\" ]; then echo 'Lanceur : pas de version publiée trouvée sur GitHub.'; "
+        "elif [ \"$L_TAG\" = \"$L_MINE\" ]; then echo \"Lanceur déjà à jour ($L_MINE).\"; "
+        "else echo \"Nouveau lanceur $L_TAG (tu as $L_MINE) : téléchargement...\"; LT=$(mktemp -d); "
+        "curl -fL --retry 3 -o \"$LT/" + asset + "\" \"$L_URL\"; ";
+    if (os == "windows")
+        s += "mkdir -p \"$LT/x\"; mv \"$LT/" + asset + "\" \"$LT/x/l.zip\"; here=$PWD; . ./scripts/fetch_lib.sh; fetch_unzip \"$LT/x\" l.zip; "
+             "N=\"$LT/x/RetourVersLePasse\"; [ -f \"$N/RetourVersLePasse.exe\" ] || { echo 'Le paquet téléchargé est incomplet.'; exit 1; }; "
+             "D=$(cygpath -u \"$L_WHERE\" 2>/dev/null || printf %s \"$L_WHERE\"); "
+             "for f in RetourVersLePasse.exe SDL2.dll; do rm -f \"$D/$f.ancien\" 2>/dev/null; [ -f \"$D/$f\" ] && mv -f \"$D/$f\" \"$D/$f.ancien\"; done; "
+             "rm -rf \"$D/moteur\"; cp -R \"$N\"/. \"$D\"/; ";
+    else if (os == "macos")
+        s += "M=$(hdiutil attach -nobrowse -readonly -noverify \"$LT/" + asset + "\" | tail -n 1 | cut -f3-); "
+             "A=$(find \"$M\" -maxdepth 1 -name '*.app' | head -n 1); [ -n \"$A\" ] || { hdiutil detach \"$M\" -quiet; echo 'Le paquet téléchargé est incomplet.'; exit 1; }; "
+             "P=$(dirname \"$L_WHERE\"); rm -rf \"$P/.rvlp-nouveau.app\"; "
+             "cp -R \"$A\" \"$P/.rvlp-nouveau.app\" || { hdiutil detach \"$M\" -quiet; echo \"Impossible d'écrire dans $P : glisse le lanceur dans Applications, puis recommence.\"; exit 1; }; "
+             "hdiutil detach \"$M\" -quiet; xattr -dr com.apple.quarantine \"$P/.rvlp-nouveau.app\" 2>/dev/null || true; "
+             "mv \"$L_WHERE\" \"$LT/ancien.app\" && mv \"$P/.rvlp-nouveau.app\" \"$L_WHERE\"; ";
+    else
+        s += "chmod +x \"$LT/" + asset + "\"; cp \"$LT/" + asset + "\" \"$L_WHERE.nouveau\" && mv -f \"$L_WHERE.nouveau\" \"$L_WHERE\"; ";
+    s += "rm -rf \"$LT\"; touch \"$L_DATA/relancer\"; echo \"Lanceur mis à jour ($L_TAG) : il va redémarrer.\"; fi; ";
+    return s;
+}
+
 const char *const kUpdateTitle = "Mise à jour";
 void update() {
     std::string error;
@@ -548,7 +585,7 @@ void update() {
     std::ifstream(platform::shipped_folder() / "moteur" / "VERSION") >> shipped;
     const std::string script = std::string("set -e; API=https://api.github.com/repos/") + kRepository + "; H=(); "
         "if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then H=(-H \"Authorization: Bearer $(gh auth token)\"); fi; "
-        "echo 'Recherche de la dernière version...'; "
+        "echo 'Recherche de la dernière version...'; " + launcher_update_step() + 
         "SHA=$(curl -fsSL \"${H[@]}\" \"$API/commits/main\" 2>/dev/null | sed -n 's/^  \"sha\": \"\\([0-9a-f]*\\)\".*/\\1/p' | head -n 1) || true; "
         "if [ -z \"$SHA\" ]; then echo 'GitHub ne répond pas : pas d internet, ou le dépôt est encore privé (il faut alors être invité et connecté avec gh auth login).'; exit 2; fi; "
         "HERE=$(sed -n 's/^version=//p' MISE_A_JOUR 2>/dev/null || true); "
@@ -675,6 +712,13 @@ void fill_items() {
                                        else g.notice = "Disque copié : il est choisi.";
                                    }
                                    if (title == "Installation des outils") build();  // the build follows, with the tools found again
+                                   std::error_code rec;
+                                   if (!failed && title == kUpdateTitle && fs::exists(g_data / "relancer", rec)) {  // the launcher replaced itself
+                                       fs::remove(g_data / "relancer", rec);
+                                       if (installed) std::ofstream(g_data / "construire_au_demarrage") << "1";
+                                       platform::relaunch();
+                                       g.quit = true;
+                                   } else
                                    if (!failed && title == kUpdateTitle && installed) {  // the new version is built (from the disc chosen)
                                        if (!g_set.iso.empty() && g.disc_info.readable) build();
                                        else g.notice = "Mise à jour installée : choisis ton disque pour construire le jeu.";
@@ -1091,6 +1135,15 @@ int main(int, char **) {
     if (const char *t = std::getenv("RVLP_MANETTE")) g.controller = pads::style_from(t);  // to look at the buttons without that controller
     load_settings();
     check_disc();
+    platform::remove_old_launcher();
+    {
+        std::error_code ec;
+        if (fs::exists(g_data / "construire_au_demarrage", ec)) {
+            fs::remove(g_data / "construire_au_demarrage", ec);
+            if (!g_set.iso.empty() && g.disc_info.readable) build();
+            else g.notice = "Lanceur et moteur mis à jour : choisis ton disque pour construire le jeu.";
+        }
+    }
     SDL_Window *window = SDL_CreateWindow("Retour vers le Passe", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1100, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!renderer) renderer = SDL_CreateRenderer(window, -1, 0);

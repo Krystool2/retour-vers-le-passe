@@ -59,12 +59,16 @@ rm -rf "$STAGE"; mkdir -p "$STAGE"
 echo "   $(find "$STAGE" -type f | wc -l | tr -d ' ') files, version $(cat "$STAGE/VERSION")"
 
 echo "== the package"
+# the launcher's version is the release's tag (GitHub sets it): the "Mettre à jour" button compares it with the latest release.
+# A launcher built by hand has none, and does not replace itself.
+LANCEUR_VERSION="${GITHUB_REF_TYPE:-}"; [ "$LANCEUR_VERSION" = tag ] && LANCEUR_VERSION="$GITHUB_REF_NAME" || LANCEUR_VERSION=""
 case "$SYS" in
   Darwin)
     APP="$OUT/Retour vers le Passe.app"
     rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
     mv "$OUT/launcher" "$APP/Contents/MacOS/RetourVersLePasse"
     mv "$STAGE" "$APP/Contents/Resources/moteur"
+    [ -z "$LANCEUR_VERSION" ] || echo "$LANCEUR_VERSION" > "$APP/Contents/Resources/version-lanceur.txt"
     cp "$SDL_PREFIX/lib/libSDL2-2.0.0.dylib" "$APP/Contents/Frameworks/"
     install_name_tool -change "$(otool -L "$APP/Contents/MacOS/RetourVersLePasse" | awk '/libSDL2/{print $1; exit}')" \
       "@executable_path/../Frameworks/libSDL2-2.0.0.dylib" "$APP/Contents/MacOS/RetourVersLePasse"
@@ -109,6 +113,7 @@ RUN
     PKG="$OUT/RetourVersLePasse"
     rm -rf "$PKG"; mkdir -p "$PKG"
     mv "$STAGE" "$PKG/moteur"
+    [ -z "$LANCEUR_VERSION" ] || echo "$LANCEUR_VERSION" > "$PKG/version-lanceur.txt"
     # (Git Bash takes "name" for "name.exe" too, so the Windows program is built under another name and named here)
     if [ "$SYS" = Linux ]; then mv "$OUT/launcher" "$PKG/RetourVersLePasse"
     else mv "$OUT/launcher-windows.exe" "$PKG/RetourVersLePasse.exe"; cp "$ROOT/third_party/sdl2/bin/SDL2.dll" "$PKG/"; fi
