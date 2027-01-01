@@ -574,6 +574,48 @@ std::string launcher_update_step() {
     return s;
 }
 
+// At start, a quiet look at GitHub (in the background, the window does not wait): a newer release of the launcher, or newer
+// commits of the engine than the ones installed. The answer (verif_maj.txt: lanceur=<tag> and/or moteur=1) puts
+// "Installer la mise à jour" first on the home page, with a line that says what is new. No internet: nothing is said.
+struct UpdateCheck {
+    bool started = false, read = false;
+    std::string launcher_tag;  // a newer release, empty when none
+    bool engine = false;       // newer commits of the engine
+    bool any() const { return !launcher_tag.empty() || engine; }
+} g_check;
+
+void start_update_check() {
+    const std::string sh = platform::bash();
+    if (sh.empty()) return;
+    std::error_code ec;
+    fs::remove(g_data / "verif_maj.txt", ec);
+    const std::string script = std::string("API=https://api.github.com/repos/") + kRepository + "; OUT=" + q(g_data / "verif_maj.txt") +
+        "; MINE=" + q(platform::launcher_version()) + "; "
+        "sha() { curl -fsSL -m 10 \"$API/commits/$1\" 2>/dev/null | sed -n 's/^  \"sha\": \"\\([0-9a-f]*\\)\".*/\\1/p' | head -n 1; }; "
+        "TAG=$(curl -fsSL -m 10 \"$API/releases/latest\" 2>/dev/null | sed -n 's/^ *\"tag_name\": *\"\\([^\"]*\\)\".*/\\1/p' | head -n 1); "
+        "MAIN=$(sha main); HERE=$(sed -n 's/^version=//p' " + q(engine() / "MISE_A_JOUR") + " 2>/dev/null); "
+        "[ -n \"$HERE\" ] || { [ -n \"$MINE\" ] && HERE=$(sha \"$MINE\"); }; "
+        "{ [ -n \"$MINE\" ] && [ -n \"$TAG\" ] && [ \"$TAG\" != \"$MINE\" ] && echo \"lanceur=$TAG\"; "
+        "[ -n \"$MAIN\" ] && [ -n \"$HERE\" ] && [ \"$MAIN\" != \"$HERE\" ] && echo moteur=1; true; } > \"$OUT.part\" && mv -f \"$OUT.part\" \"$OUT\"";
+    g_check.started = platform::start({sh, "-c", script}, g_data, {}, g_data / "verif_maj.log");
+}
+
+// called in the main loop: reads the answer once it is there
+void read_update_check() {
+    if (!g_check.started || g_check.read) return;
+    std::ifstream f(g_data / "verif_maj.txt");
+    if (!f) return;
+    g_check.read = true;
+    for (std::string line; std::getline(f, line);) {
+        if (line.rfind("lanceur=", 0) == 0) g_check.launcher_tag = line.substr(8);
+        if (line == "moteur=1") g_check.engine = true;
+    }
+    if (!g_check.any() || g.job) return;
+    g.notice = !g_check.launcher_tag.empty() ? "Mise à jour disponible : nouveau lanceur " + g_check.launcher_tag + "."
+                                             : "Mise à jour disponible : nouvelles corrections du jeu.";
+    if (g.page == Page::home) g.selected = 0;
+}
+
 const char *const kUpdateTitle = "Mise à jour";
 void update() {
     std::string error;
@@ -602,6 +644,12 @@ void fill_items() {
     const bool have_disc = !g_set.iso.empty() && g.disc_info.readable;
     switch (g.page) {
     case Page::home:
+        if (g_check.any() && !g.job)
+            g.items.push_back({"INSTALLER LA MISE À JOUR", [](int d) {
+                                   if (d) return;
+                                   g_check = UpdateCheck{true, true, "", false};  // asked once: the line goes away
+                                   update();
+                               }, true, true});
         g.items.push_back({built() ? "JOUER" : "CONSTRUIRE LE JEU", [](int d) {
                                if (d == 0) play();
                            }, have_disc, true});
@@ -1144,6 +1192,7 @@ int main(int, char **) {
     load_settings();
     check_disc();
     platform::remove_old_launcher();
+    start_update_check();
     {
         std::error_code ec;
         if (fs::exists(g_data / "construire_au_demarrage", ec)) {
@@ -1160,6 +1209,7 @@ int main(int, char **) {
     std::vector<SDL_GameController *> controllers;
     Uint32 last_axis = 0;
     while (!g.quit) {
+        read_update_check();
         SDL_Event e;
         bool any = SDL_WaitEventTimeout(&e, 33);  // the particles and rings move: about 30 pictures a second
         while (any) {
