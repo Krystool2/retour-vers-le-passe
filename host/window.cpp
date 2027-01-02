@@ -215,6 +215,7 @@ bool g_sharp_locked = false;
 bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
 std::string g_note_text;  // not empty while the note is up
 Uint32 g_note_until = 0;
+bool g_note_banner = false;  // the note is a setting changed with its key (F6, F7): the game's bar at the top (quickmenu::Menu::draw_banner)
 bool g_overlay_on = false;  // g_menu_picture is laid over the game's picture (the menu, or the note)
 std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the menu is open (the game's frames stand still)
 
@@ -2152,7 +2153,7 @@ void menu_paint(bool show_again = true) {
                 }
             SDL_ShowCursor(SDL_DISABLE);
         }
-    } else {
+    } else if (!g_note_banner || !quickmenu::Menu::draw_banner(w, h, g_note_text, game_skin(), g_menu_picture)) {
         quickmenu::Menu::draw_note(w, h, g_note_text, g_menu_picture);
     }
     const quickmenu::Picture &p = g_menu_picture;
@@ -2408,6 +2409,25 @@ void menu_command(quickmenu::Command c, int step) {
     case Command::films16: ps2::lyoko::g_settings.films16 = (ps2::lyoko::g_settings.films16.load() + step + 3) % 3; ps2::lyoko::save(); break;
     case Command::vsync: ps2::lyoko::g_settings.vsync = !ps2::lyoko::g_settings.vsync.load(); ps2::lyoko::save(); break;
     case Command::heroes: ps2::lyoko::g_settings.dpad_heroes = !ps2::lyoko::g_settings.dpad_heroes.load(); ps2::lyoko::save(); break;
+    case Command::volume: {
+        auto &v = ps2::lyoko::g_settings.volume;
+        v = std::clamp(v.load() + (step < 0 ? -1 : 1), 0, 10);
+        ps2::lyoko::save();
+        break;
+    }
+    case Command::defaults: {  // the section's own settings as they come (the keys have their own line on the keys page)
+        ps2::lyoko::Settings &g = ps2::lyoko::g_settings;
+        switch (g_menu.section()) {
+        case 0: g.view = 0, g.vsync = 0, g.films16 = 1; break;
+        case 1: g.pad = 0, g.stick_camera = 1, g.invert_y = 0, g.speed = 5, g.dpad_heroes = 1; break;
+        case 2: g.volume = 10; break;
+        case 3: g.free_camera_key = 0, g.free_camera = 0, g.skip_hold = 0, g.cheats = 0; break;
+        default: break;
+        }
+        ps2::lyoko::save();
+        std::fprintf(stderr, "[menu] section %d: the settings as they come\n", g_menu.section());
+        break;
+    }
     case Command::change_keys: g_key_note.clear(); break;  // (the menu has switched to its keys page)
     case Command::cheats: g_cheat_note.clear(); break;     // (the menu has switched to its cheats page)
     case Command::cheat: {
@@ -2462,6 +2482,18 @@ bool menu_pointer_select() {
 }
 
 // Keys, buttons and the mouse for the menu. True when the event was the menu's (while it is open every key and button is).
+// F6 the picture's format (4:3, 16:9), F7 the internal resolution (1x, 2x, ...), in the menu or during the game: the setting changes
+// at once and, the menu closed, the game's bar at the top of the picture says the new one for 2 seconds (quickmenu::Menu::draw_banner)
+void setting_key(bool format) {
+    menu_command(format ? quickmenu::Command::widescreen : quickmenu::Command::scale, 1);
+    if (g_menu.is_open()) return;
+    g_note_text = format ? std::string(lang::tr("Format d'image")) + "  " + (ps2::widescreen_wanted() ? "16:9" : "4:3")
+                         : std::string(lang::tr("Resolution interne")) + "  x" + std::to_string(static_cast<int>(ps2::video_scale()));
+    g_note_banner = true;
+    g_note_until = SDL_GetTicks() + 2000;
+    menu_paint(false);
+}
+
 bool menu_event(const SDL_Event &e) {
     using quickmenu::Command;
     if (!g_menu.is_open()) {
@@ -2528,6 +2560,9 @@ bool menu_event(const SDL_Event &e) {
             }
             break;
         case SDL_SCANCODE_F11: if (!e.key.repeat) menu_command(Command::fullscreen, 1); break;
+        case SDL_SCANCODE_F6: case SDL_SCANCODE_F7:  // the picture's format, the internal resolution (setting_key)
+            if (!e.key.repeat) setting_key(k == SDL_SCANCODE_F6);
+            break;
         default:
             if (!e.key.repeat && is_help_key(k)) menu_command(Command::keys, 1);  // (the quick menu's keys page)
             break;
@@ -2614,6 +2649,7 @@ void show_notice() {
     }
     if (!g_note_text.empty() && static_cast<Sint32>(SDL_GetTicks() - g_note_until) >= 0) {
         g_note_text.clear();
+        g_note_banner = false;
         if (!g_menu.is_open()) menu_paint(false);
     }
 }
@@ -2674,6 +2710,7 @@ void poll() {
             if (is_help_key(e.key.keysym.scancode))
                 show_key_card((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode) + " went down").c_str());
             if (e.key.keysym.scancode == SDL_SCANCODE_F2) cycle_look();
+            if (e.key.keysym.scancode == SDL_SCANCODE_F6 || e.key.keysym.scancode == SDL_SCANCODE_F7) setting_key(e.key.keysym.scancode == SDL_SCANCODE_F6);
             if (e.key.keysym.scancode == SDL_SCANCODE_F5) ps2::quick_request(ps2::QuickKey::save);
             else if (e.key.keysym.scancode == SDL_SCANCODE_F8) ps2::quick_request(ps2::QuickKey::load);
             else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
@@ -3154,6 +3191,13 @@ void audio_callback(void *, Uint8 *stream, int length) {
     }
     ps2::crash::test_poll(ps2::crash::Thread::Sound);
     g_pipe->render(reinterpret_cast<std::int16_t *>(stream), static_cast<std::size_t>(length) / 4, audio_seconds(), mix_beep);
+    // the menu's volume (Son): 0 to 10, on a curve the ear hears as even steps; 10 leaves the sound as it is
+    const int volume = std::clamp(ps2::lyoko::g_settings.volume.load(), 0, 10);
+    if (volume < 10) {
+        const int gain = volume * volume * 256 / 100;  // 0 to 256
+        std::int16_t *s = reinterpret_cast<std::int16_t *>(stream);
+        for (int i = 0, n = length / 2; i < n; ++i) s[i] = static_cast<std::int16_t>(s[i] * gain / 256);
+    }
 }
 
 void write_audio_dumps() {

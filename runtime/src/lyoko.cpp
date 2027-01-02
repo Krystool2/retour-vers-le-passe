@@ -1322,6 +1322,7 @@ void load(const std::string &path) {
         if (n == "manette") g_settings.pad = std::clamp(v, 0, 5);
         if (n == "passer_film") g_settings.skip_hold = 0;  // the hold to skip a film was taken away: a press skips, as on the console
         if (n == "films16") g_settings.films16 = std::clamp(v, 0, 2);
+        if (n == "volume") g_settings.volume = std::clamp(v, 0, 10);
         if (n == "cheats") g_settings.cheats = v & static_cast<int>(kLasting);
         if (n == "view") g_settings.view = std::clamp(v, 0, 3);
     }
@@ -1353,8 +1354,8 @@ void save() {
     if (g_path.empty()) return;
     std::FILE *f = os::open(g_path, "wb");
     if (!f) return;
-    std::fprintf(f, "# Code Lyoko: reglages du menu\nstick_camera = %d\ninvert_y = %d\nspeed = %d\ndpad_heroes = %d\nview = %d\nvsync = %d\ncheats = %d\nfilms16 = %d\nmanette = %d\npasser_film = %d\ncamera_libre = %d\n", g_settings.stick_camera.load(),
-                 g_settings.invert_y.load(), g_settings.speed.load(), g_settings.dpad_heroes.load(), g_settings.view.load(), g_settings.vsync.load(), g_settings.cheats.load(), g_settings.films16.load(), g_settings.pad.load(), g_settings.skip_hold.load(), g_settings.free_camera_key.load());
+    std::fprintf(f, "# Code Lyoko: reglages du menu\nstick_camera = %d\ninvert_y = %d\nspeed = %d\ndpad_heroes = %d\nview = %d\nvsync = %d\ncheats = %d\nfilms16 = %d\nmanette = %d\npasser_film = %d\ncamera_libre = %d\nvolume = %d\n", g_settings.stick_camera.load(),
+                 g_settings.invert_y.load(), g_settings.speed.load(), g_settings.dpad_heroes.load(), g_settings.view.load(), g_settings.vsync.load(), g_settings.cheats.load(), g_settings.films16.load(), g_settings.pad.load(), g_settings.skip_hold.load(), g_settings.free_camera_key.load(), g_settings.volume.load());
     std::fclose(f);
 }
 

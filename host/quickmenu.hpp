@@ -19,7 +19,9 @@ enum class Command {
     key_edit,      // keys page: the highlighted line waits for a key (capturing() is true from now on)
     key_defaults,  // keys page: put back the default keys (asked once, like Quit)
     cheats,        // the main menu's entry that opens the cheats page
-    cheat          // cheats page: the highlighted row (cheat_row()) is switched or given
+    cheat,         // cheats page: the highlighted row (cheat_row()) is switched or given
+    volume,        // Son: the volume of what goes to the speaker (ps2::lyoko::Settings::volume)
+    defaults       // a section's last line but one: its settings back to how they come (asked once; section() says which)
 };
 
 // What the entries show; the window fills it in before each drawing.
@@ -110,6 +112,7 @@ public:
     bool on_keys_page() const { return page_ == Page::keys; }
     bool on_cheats_page() const { return page_ == Page::cheats; }
     int cheat_row() const { return selected_; }
+    int section() const { return section_; }  // the game look's section shown (0 picture, 1 controls, 2 sound, 3 game), -1 the first page
     // the renderer that draws does not know the picture look, the 2D filter and the overscan crop (PCSX2's): they are dim and passed over
     void set_picture_entries(bool usable) { picture_entries_ = usable; }
     void set_renderer_entry(bool usable) { renderer_entry_ = usable; }  // the program has two renderers; else the entry is dim
@@ -123,6 +126,9 @@ public:
     bool draw_game(int window_width, int window_height, const Values &values, const GameSkin &skin, Picture &out);
     // A small panel with one line of text at the top of the window (for a few seconds after the menu is closed: "Saved", "Loaded")
     static void draw_note(int window_width, int window_height, const std::string &text, Picture &out);
+    // a setting changed with its key during the game (F6, F7): a bar of the game's at the top of the picture, its letters on it,
+    // for a moment; false when the game's pictures are not there yet (the window then shows draw_note)
+    static bool draw_banner(int window_width, int window_height, const std::string &text, const GameSkin &skin, Picture &out);
 
 private:
     bool open_ = false;

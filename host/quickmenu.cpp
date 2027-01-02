@@ -114,13 +114,13 @@ constexpr const char *kFont[95] = {
     "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
 };
 
-constexpr int kEntries = 25;
+constexpr int kEntries = 27;
 constexpr Command kCommands[kEntries] = {Command::resume,     Command::save,         Command::load,       Command::renderer,     Command::scale,        Command::widescreen,
                                          Command::fullscreen, Command::vsync, Command::films16, Command::skip_films, Command::pad, Command::look,         Command::sharp_2d,   Command::view,         Command::stick_camera,
                                          Command::invert_y,   Command::camera_speed, Command::free_camera, Command::heroes,      Command::overscan,
-                                         Command::cheats,     Command::keys,         Command::change_keys,  Command::quit, Command::mouse_camera};
+                                         Command::cheats,     Command::keys,         Command::change_keys,  Command::quit, Command::mouse_camera, Command::volume, Command::defaults};
 // the program's key for the same thing, shown dim at the right end of the entry
-constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "", "", "", "F11", "", "", "", "", "F2", "", "", "", "", "", "L3+R3", "", "", "", "", "", "", ""};
+constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "", "", "", "F11", "", "", "", "", "F2", "", "", "", "", "", "L3+R3", "", "", "", "", "", "", "", "", ""};
 constexpr int kVisibleRows = 11;  // lines of the keys page shown at once; the page scrolls
 constexpr int kKeysPageChars = 58;
 
@@ -206,7 +206,7 @@ struct Canvas {
 
 bool of_the_picture(Command c) { return c == Command::look || c == Command::sharp_2d || c == Command::overscan; }
 
-std::string entry_text(int i, const Values &v, bool quit_armed, bool usable) {
+std::string entry_text(int i, const Values &v, bool quit_armed, bool usable, bool defaults_armed = false) {
     const ps2::lyoko::Settings &g = ps2::lyoko::g_settings;
     const auto choice = [](const char *name, const std::string &value) { return std::string(name) + ":  < " + value + " >"; };
     const auto yes = [](bool on) { return std::string(on ? lang::tr("oui") : lang::tr("non")); };
@@ -252,6 +252,12 @@ std::string entry_text(int i, const Values &v, bool quit_armed, bool usable) {
     case Command::free_camera: return choice(lang::tr("Camera libre"), yes(g.free_camera_key.load()));  // L3 + R3 allowed
     case Command::heroes: return choice(lang::tr("Personnages a la croix"), yes(g.dpad_heroes.load()));
     case Command::cheats: return lang::tr("Codes de triche");
+    case Command::volume: {
+        const int vol = std::clamp(g.volume.load(), 0, 10);
+        return choice(lang::tr("Volume"), vol == 0 ? std::string(lang::tr("coupe")) : std::to_string(vol * 10) + " %");
+    }
+    case Command::defaults:
+        return defaults_armed ? lang::tr("Vraiment tout remettre ?  ") + v.ok_word : lang::tr("Retablir les reglages par defaut");
     case Command::keys: return lang::tr("Voir les touches");
     case Command::change_keys: return lang::tr("Changer les touches");
     case Command::quit: return quit_armed ? lang::tr("Vraiment quitter ?  ") + v.ok_word : lang::tr("Quitter le jeu");
@@ -268,17 +274,22 @@ constexpr int kCheatRows = 9;  // 8 codes and Back
 // the game look's sections: their title and their entries (indices in kCommands); the last one opens the cheats page
 struct Section {
     const char *title;
-    int entries[6];
+    int entries[12];
     int count;
 };
+// each section ends with "Retablir les reglages par defaut" (26), which puts back its own settings
 constexpr Section kSections[] = {
-    {"IMAGE", {5, 4, 6, 7, 13}, 5},           // format, resolution, full screen, vertical sync, draw distance
-    {"RENDU", {3, 11, 12, 19, 8}, 5},         // renderer, picture filter, text and menus, crop, 16:9 films
-    {"CAMERA", {14, 15, 16, 17, 18}, 5},      // right stick, invert, speed, free camera, characters on the d-pad
-    {"COMMANDES", {10, 24, 21, 22, 23}, 5},  // controller, playing with the mouse, show the keys, change them, quit
-    {"CODES DE TRICHE", {20}, 0},
+    // format, resolution, full screen, vertical sync, draw distance, renderer, picture filter, text and menus, crop, 16:9 films
+    {"AFFICHAGE ET GRAPHISMES", {5, 4, 6, 7, 13, 3, 11, 12, 19, 8, 26}, 11},
+    // controller, playing with the mouse, right stick, invert, camera speed, characters on the d-pad, change the keys
+    {"COMMANDES ET TOUCHES", {10, 24, 14, 15, 16, 18, 22, 26}, 8},
+    {"SON", {25, 26}, 2},  // volume
+    // free camera, skipping the films, the cheats page, quit
+    {"JEU ET TRICHES", {17, 9, 20, 26, 23}, 5},
 };
-constexpr int kSectionCount = 5;
+constexpr int kSectionCount = 4;
+constexpr int kFirstPageLines = kSectionCount + 1;  // the sections, then Reprendre (the game's frame has five bars)
+constexpr int kCheatsSection = 3;
 
 void Menu::set_game_look(bool on) {
     if (on == game_look_) return;
@@ -296,7 +307,7 @@ int Menu::entry_of(int line) const {
 int Menu::count() const {
     if (page_ == Page::keys) return key_rows_ + 2;
     if (page_ == Page::cheats) return kCheatRows;
-    if (game_look_) return section_ < 0 ? kSectionCount : kSections[section_].count;
+    if (game_look_) return section_ < 0 ? kFirstPageLines : kSections[section_].count;
     return kEntries;
 }
 
@@ -319,8 +330,8 @@ bool Menu::back() {
     if (page_ == Page::main) return false;
     if (game_look_ && page_ == Page::cheats) {
         page_ = Page::main;
-        section_ = -1;
-        selected_ = kSectionCount - 1;
+        section_ = kCheatsSection;
+        selected_ = main_selected_;
         return true;
     }
     page_ = Page::main;
@@ -375,19 +386,22 @@ Command Menu::choose() {
         back();
         return Command::none;
     }
-    if (game_look_ && section_ < 0) {  // the first page: open the section (the last one is the cheats page)
-        if (selected_ == kSectionCount - 1) {
-            main_selected_ = selected_;
-            page_ = Page::cheats;
-            selected_ = 0;
-            return Command::cheats;
-        }
+    if (game_look_ && section_ < 0) {  // the first page: open the section, or Reprendre
+        if (selected_ >= kSectionCount) return Command::resume;
         section_ = selected_;
         selected_ = 0;
         while (selected_ < kSections[section_].count - 1 && !usable(entry_of(selected_))) ++selected_;
         return Command::none;
     }
     Command c = kCommands[entry_of(selected_)];
+    if (c == Command::defaults) {  // asks once, like Quit
+        if (defaults_armed_) {
+            defaults_armed_ = false;
+            return c;
+        }
+        defaults_armed_ = true;
+        return Command::none;
+    }
     if (c == Command::cheats) {
         main_selected_ = selected_;
         page_ = Page::cheats;
@@ -418,7 +432,8 @@ Command Menu::side() const {
     const Command c = kCommands[entry_of(selected_)];
     return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::overscan ||
                    c == Command::widescreen || c == Command::fullscreen || c == Command::vsync || c == Command::films16 || c == Command::pad || c == Command::skip_films || c == Command::view || c == Command::stick_camera ||
-                   c == Command::invert_y || c == Command::camera_speed || c == Command::free_camera || c == Command::heroes || c == Command::mouse_camera
+                   c == Command::invert_y || c == Command::camera_speed || c == Command::free_camera || c == Command::heroes || c == Command::mouse_camera ||
+                   c == Command::volume
                ? c
                : Command::none;
 }
@@ -457,7 +472,7 @@ bool Menu::select_at(int x, int y) {
 void Menu::draw_keys(int window_width, int window_height, const Values &values, Picture &out) {
     static const std::string kTitleText = lang::tr("CHANGER LES TOUCHES");
     const std::string kHint = lang::tr("Entree / clic : changer     ") + values.back_word + lang::tr(" : retour");
-    static const std::string kFixed = lang::tr("Reservees : F1 F2 F5 F8 F9 F11"), kCapture = lang::tr("Appuie sur une touche... (Echap : annuler)");
+    static const std::string kFixed = lang::tr("Reservees : F1 F2 F5 F6 F7 F8 F9 F11"), kCapture = lang::tr("Appuie sur une touche... (Echap : annuler)");
     key_rows_ = static_cast<int>(values.key_rows.size());
     fit();
     const int n = key_rows_, shown = std::min(n, kVisibleRows);
@@ -1137,16 +1152,18 @@ bool Menu::draw_game(int window_width, int window_height, const Values &values, 
                  lang::tr("Debloquer toutes les specialites"), lang::tr("Retour")};
         dim.assign(lines.size(), false);
     } else if (section_ < 0) {  // the first page: the sections
-        title = lang::tr("AVANCEES");
+        title = lang::tr("REGLAGES PC");
         for (const Section &sec : kSections) {
             lines.push_back(lang::tr(sec.title));
             dim.push_back(false);
         }
+        lines.push_back(lang::tr("REPRENDRE"));
+        dim.push_back(false);
     } else {  // one section: its settings
         title = lang::tr(kSections[section_].title);
         for (int k = 0; k < kSections[section_].count; ++k) {
             const int i = kSections[section_].entries[k];
-            lines.push_back(entry_text(i, values, quit_armed_, usable(i)));
+            lines.push_back(entry_text(i, values, quit_armed_, usable(i), defaults_armed_));
             dim.push_back(!usable(i));
         }
     }
@@ -1216,6 +1233,22 @@ bool Menu::draw_game(int window_width, int window_height, const Values &values, 
             std::uint32_t &d = out.rgba[static_cast<std::size_t>(py0 + y) * window_width + px0 + x];
             d = blend(d, page.rgba[static_cast<std::size_t>(y) * fw + x]);
         }
+    return true;
+}
+
+bool Menu::draw_banner(int window_width, int window_height, const std::string &text, const GameSkin &skin, Picture &out) {
+    if (!skin.ready() || text.empty()) return false;
+    const int bar_h = std::max(14, window_height * 6 / 100), text_h = bar_h * 56 / 100;
+    const int text_w = game_text_width(skin, text, text_h);
+    const int bar_w = std::min(window_width * 90 / 100, std::max(window_width * 30 / 100, text_w + bar_h * 2));
+    out.width = bar_w;
+    out.height = bar_h;
+    out.x = (window_width - bar_w) / 2;
+    out.y = window_height * 4 / 100;
+    out.rgba.assign(static_cast<std::size_t>(bar_w) * bar_h, 0);
+    put_image(skin.bar, out, 0, 0, bar_w, bar_h, 1);  // the game's highlighted bar (orange), as a setting being changed
+    const int h = text_w > bar_w * 92 / 100 ? std::max(6, text_h * bar_w * 92 / 100 / std::max(1, text_w)) : text_h;
+    draw_game_text(skin, text, h, 0xFFFFFFFFu, out, (bar_w - game_text_width(skin, text, h)) / 2, (bar_h - h) / 2);
     return true;
 }
 

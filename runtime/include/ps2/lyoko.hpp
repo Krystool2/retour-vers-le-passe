@@ -26,6 +26,7 @@ struct Settings {
     std::atomic<int> films16{1};       // the films in 16:9: 0 4:3 with black sides, 1 cut to 16:9, 2 widened
     std::atomic<int> pad{0};           // the controller the buttons and their icons follow: 0 automatic, 1 keyboard, 2 Xbox, 3 PlayStation, 4 Nintendo, 5 Steam Deck
     std::atomic<int> skip_hold{0};     // a film is skipped by a press of circle, as on the console (1: held 3 s, with a "Passer" prompt; no longer offered)
+    std::atomic<int> volume{10};       // the sound, 0 (silent) to 10 (as the game plays it), applied to what goes to the speaker
     std::atomic<int> cheats{0};        // the game's codes that last: 1 more damage, 0x80 faster, 0x100 endless energy (its bits at 0x62D408)
 };
 extern Settings g_settings;
