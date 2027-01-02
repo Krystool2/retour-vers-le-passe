@@ -1228,6 +1228,13 @@ int main(int, char **) {
         }
     }
     SDL_Window *window = SDL_CreateWindow("Retour vers le Passe", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1100, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    if (window) {  // the launcher's icon on its window (the taskbar on Windows and Linux)
+#include "icone.inc"
+        if (SDL_Surface *icon = SDL_CreateRGBSurfaceWithFormatFrom(const_cast<unsigned int *>(kIcon64), 64, 64, 32, 64 * 4, SDL_PIXELFORMAT_ABGR8888)) {
+            SDL_SetWindowIcon(window, icon);
+            SDL_FreeSurface(icon);
+        }
+    }
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!renderer) renderer = SDL_CreateRenderer(window, -1, 0);
     SDL_Texture *texture = nullptr;

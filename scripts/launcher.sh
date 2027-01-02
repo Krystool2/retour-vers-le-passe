@@ -38,7 +38,13 @@ case "$SYS" in
     # Windows paths (D:/a/...) for the MinGW compiler, which does not read Git Bash's /d/a/...
     SDL="$ROOT/third_party/sdl2"; W_OUT="$OUT"
     if command -v cygpath > /dev/null; then SDL="$(cygpath -m "$SDL")"; W_OUT="$(cygpath -m "$OUT")"; fi
-    "$CXX" -std=c++17 -O2 launcher/main.cpp launcher/platform.cpp launcher/ttf.cpp launcher/image.cpp -I"$SDL/include/SDL2" -static -lmingw32 "$SDL/lib/libSDL2main.a" "$SDL/lib/libSDL2.dll.a" \
+    # the launcher's icon (launcher/icone.ico) inside the program, for the Explorer, the taskbar and the window
+    ICON_OBJ=""; RC=""
+    for r in "$(dirname "$(command -v "$CXX")")/windres" "$(dirname "$(command -v "$CXX")")/llvm-windres" windres llvm-windres x86_64-w64-mingw32-windres; do
+      command -v "$r" > /dev/null 2>&1 && RC="$r" && break
+    done
+    if [ -n "$RC" ] && (cd launcher && "$RC" icone.rc -O coff -o "$W_OUT/icone.o"); then ICON_OBJ="$W_OUT/icone.o"; else echo "   (no windres: the program has no icon)"; fi
+    "$CXX" -std=c++17 -O2 launcher/main.cpp launcher/platform.cpp launcher/ttf.cpp launcher/image.cpp $ICON_OBJ -I"$SDL/include/SDL2" -static -lmingw32 "$SDL/lib/libSDL2main.a" "$SDL/lib/libSDL2.dll.a" \
       -lcomdlg32 -lshell32 -lole32 -mwindows -o "$W_OUT/launcher-windows.exe"
     # everything of the compiler inside the program (libstdc++, libgcc, winpthread): only SDL2.dll goes beside it
     if command -v objdump > /dev/null && objdump -p "$OUT/launcher-windows.exe" | grep -i "DLL Name" | grep -i -v -E "SDL2|KERNEL32|USER32|ADVAPI32|SHELL32|ole32|comdlg32|msvcrt|api-ms-win|ucrtbase|GDI32|IMM32|WINMM|VERSION|SETUPAPI|OLEAUT32"; then
@@ -69,6 +75,7 @@ case "$SYS" in
     mv "$OUT/launcher" "$APP/Contents/MacOS/RetourVersLePasse"
     mv "$STAGE" "$APP/Contents/Resources/moteur"
     [ -z "$LANCEUR_VERSION" ] || echo "$LANCEUR_VERSION" > "$APP/Contents/Resources/version-lanceur.txt"
+    cp "$ROOT/launcher/icone.icns" "$APP/Contents/Resources/icone.icns"  # the app's icon in the Finder and the Dock
     cp "$SDL_PREFIX/lib/libSDL2-2.0.0.dylib" "$APP/Contents/Frameworks/"
     install_name_tool -change "$(otool -L "$APP/Contents/MacOS/RetourVersLePasse" | awk '/libSDL2/{print $1; exit}')" \
       "@executable_path/../Frameworks/libSDL2-2.0.0.dylib" "$APP/Contents/MacOS/RetourVersLePasse"
@@ -80,6 +87,7 @@ case "$SYS" in
   <key>CFBundleDisplayName</key><string>Retour vers le Passé</string>
   <key>CFBundleIdentifier</key><string>fr.retourverslepasse.launcher</string>
   <key>CFBundleExecutable</key><string>RetourVersLePasse</string>
+  <key>CFBundleIconFile</key><string>icone</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
