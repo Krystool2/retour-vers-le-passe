@@ -45,6 +45,7 @@ struct Settings {
     int language = 2;     // PS2_LANGUAGE: 1 English, 2 French, 3 Spanish, 4 German, 5 Italian
     std::string pad = "auto";  // auto, clavier, xbox, playstation, nintendo
     bool fullscreen = false;
+    std::string api = "auto";  // Windows, PCSX2's renderer: auto, d3d11, d3d12, vulkan (PS2_GS_API)
 };
 Settings g_set;
 fs::path g_data;
@@ -63,13 +64,14 @@ void load_settings() {
         if (k == "langue") g_set.language = std::clamp(std::atoi(v.c_str()), 1, 5) == 4 ? 1 : std::clamp(std::atoi(v.c_str()), 1, 5);
         if (k == "manette") g_set.pad = v;
         if (k == "plein_ecran") g_set.fullscreen = v == "1";
+        if (k == "rendu" && (v == "auto" || v == "d3d11" || v == "d3d12" || v == "vulkan")) g_set.api = v;
     }
 }
 
 void save_settings() {
     std::ofstream out(settings_file());
     out << "iso=" << g_set.iso << "\nhz=" << g_set.hz << "\nlangue=" << g_set.language << "\nmanette=" << g_set.pad
-        << "\nplein_ecran=" << (g_set.fullscreen ? 1 : 0) << "\n";
+        << "\nplein_ecran=" << (g_set.fullscreen ? 1 : 0) << "\nrendu=" << g_set.api << "\n";
 }
 
 // --- where things are ---
@@ -441,8 +443,14 @@ void play() {
     env["PS2_WINDOW_TITLE"] = "Code Lyoko (" + std::to_string(g_set.hz) + " Hz)";
     // PCSX2's renderer: Vulkan compiles its shaders with shaderc, which Windows does not have by itself (shaderc_shared.dll next
     // to the game, from the Vulkan SDK); Direct3D 12 needs nothing more there
+    // on Windows the player can choose (Réglages, "Rendu graphique"): a PC on which one of them does not start takes another one
     env["PS2_GS_API"] = "vulkan";
-    if (platform::system_name() == "windows" && !fs::exists(game_program().parent_path() / "shaderc_shared.dll")) env["PS2_GS_API"] = "d3d12";
+    if (platform::system_name() == "windows") {
+        const bool shaderc = fs::exists(game_program().parent_path() / "shaderc_shared.dll");
+        env["PS2_GS_API"] = g_set.api == "auto" ? (shaderc ? "vulkan" : "d3d12") : g_set.api;
+        if (g_set.api == "vulkan" && !shaderc)
+            g.notice = "Vulkan demande shaderc_shared.dll (Vulkan SDK) à côté du jeu : choisis Direct3D dans les réglages s'il ne démarre pas.";
+    }
     env["PS2_GS_TEXTURES"] = (g_data / "Textures").u8string();
     env["LYO_FILMS"] = (g_data / "Cinematiques" / "upscalees").u8string();
     env["LYO_FILMS_169"] = (g_data / "Cinematiques" / "16-9").u8string();
@@ -695,6 +703,18 @@ void fill_items() {
                                g_set.fullscreen = !g_set.fullscreen;
                                save_settings();
                            }});
+        if (platform::system_name() == "windows") {
+            // which of Windows' ways of drawing the game uses: one that does not work on this PC (the game's window stays black, or
+            // it closes at once) is changed here; automatic is Vulkan when it can compile its shaders, else Direct3D 12
+            static const char *const kApi[] = {"auto", "d3d11", "d3d12", "vulkan"};
+            static const char *const kApiName[] = {"automatique", "Direct3D 11", "Direct3D 12", "Vulkan"};
+            int at = 0;
+            while (at < 3 && g_set.api != kApi[at]) ++at;
+            g.items.push_back({std::string("Rendu graphique :  < ") + kApiName[at] + " >", [at](int d) {
+                                   g_set.api = kApi[(at + (d < 0 ? 3 : 1)) % 4];
+                                   save_settings();
+                               }});
+        }
         // any way of choosing it goes back: a click on a setting line counts as left or right (see the mouse below)
         g.items.push_back({"Retour", [](int) { g.page = Page::home, g.selected = 0; }});
         break;
