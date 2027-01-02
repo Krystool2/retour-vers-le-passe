@@ -605,7 +605,10 @@ void start_update_check() {
         "[ -n \"$HERE\" ] || { [ -n \"$MINE\" ] && HERE=$(sha \"$MINE\"); }; "
         "{ [ -n \"$MINE\" ] && [ -n \"$TAG\" ] && [ \"$TAG\" != \"$MINE\" ] && echo \"lanceur=$TAG\"; "
         "[ -n \"$MAIN\" ] && [ -n \"$HERE\" ] && [ \"$MAIN\" != \"$HERE\" ] && echo moteur=1; true; } > \"$OUT.part\" && mv -f \"$OUT.part\" \"$OUT\"";
-    g_check.started = platform::start({sh, "-c", script}, g_data, {}, g_data / "verif_maj.log");
+    // the script goes in a file that bash reads: on Windows a command line cannot carry its quotes as they are
+    const fs::path file = g_data / "verif_maj.sh";
+    std::ofstream(file, std::ios::binary) << script << "\n";
+    g_check.started = platform::start({sh, file.u8string()}, g_data, {}, g_data / "verif_maj.log");
 }
 
 // called in the main loop: reads the answer once it is there

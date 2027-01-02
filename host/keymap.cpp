@@ -452,7 +452,7 @@ std::string card_text(const Config &c) {
     line("R1 (use, open, climb)", list(c, R1));
     line("L2 (magic)", list(c, L2));
     line("R2 (sub-weapon)", list(c, R2));
-    line("Rage (L3 and R3 together)", list(c, Rage));
+    line("Free camera (L3 and R3 together)", list(c, Rage));
     line("Start (pause, press start)", list(c, Start));
     line("Select", list(c, Select));
     line("D-pad (menus)", list(c, DpadUp) + ", " + list(c, DpadDown) + ", " + list(c, DpadLeft) + ", " + list(c, DpadRight));
@@ -472,7 +472,7 @@ const char *action_label(int action) {
         "Croix directionnelle haut", "Croix directionnelle bas", "Croix directionnelle gauche", "Croix directionnelle droite",
         "Stick gauche haut", "Stick gauche bas", "Stick gauche gauche", "Stick gauche droite",
         "Stick droit haut", "Stick droit bas", "Stick droit gauche", "Stick droit droite", "Croix", "Rond", "Carre", "Triangle",
-        "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "Roulade", "Rage (L3 + R3)",
+        "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "Esquive", "Camera libre (L3 + R3)",
         "Souris : valider, tirer", "Souris : retour, viser"};
     return action >= 0 && action < kChangeableCount ? lang::tr(labels[action]) : action_name(action);  // in the game's language
 }

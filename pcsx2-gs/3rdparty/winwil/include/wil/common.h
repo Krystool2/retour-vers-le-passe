@@ -126,16 +126,25 @@ using __wchar_t = wchar_t;
 #ifndef _Ret_opt_bytecap_
 #define _Ret_opt_bytecap_(n)
 #endif
-extern "C"
+// ps2-native-recomp: newer MinGW-w64 headers (winnt.h, llvm-mingw 20261215 and on) have their own WriteRelease and ReadAcquire,
+// and the compiler then refuses a second pair of the same names ("conflicting types"). Ours have their own names, and the two
+// names are made to mean them from here on: older headers (which have none) and newer ones (whose pair is left unused) both build.
+// They take volatile pointers, so that a call written for either pair still fits.
+namespace wil_mingw
 {
-    inline void WriteRelease(long* p, long v)
+    inline void WriteRelease(volatile long* p, long v)
     {
         __atomic_store_n(p, v, __ATOMIC_RELEASE);
     }
-    inline long ReadAcquire(const long* p)
+    inline long ReadAcquire(const volatile long* p)
     {
         return __atomic_load_n(p, __ATOMIC_ACQUIRE);
     }
+}
+#define WriteRelease wil_mingw::WriteRelease
+#define ReadAcquire wil_mingw::ReadAcquire
+extern "C"
+{
     inline long InterlockedIncrementNoFence(volatile long* ptr)
     {
         return __atomic_add_fetch(ptr, 1, __ATOMIC_RELAXED);
