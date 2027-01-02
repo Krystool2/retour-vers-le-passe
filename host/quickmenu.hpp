@@ -112,6 +112,7 @@ public:
     bool on_keys_page() const { return page_ == Page::keys; }
     bool on_cheats_page() const { return page_ == Page::cheats; }
     int cheat_row() const { return selected_; }
+    bool drawn_in_pause() const { return in_pause_; }
     int section() const { return section_; }  // the game look's section shown (0 picture, 1 controls, 2 sound, 3 game), -1 the first page
     // the renderer that draws does not know the picture look, the 2D filter and the overscan crop (PCSX2's): they are dim and passed over
     void set_picture_entries(bool usable) { picture_entries_ = usable; }
@@ -151,6 +152,7 @@ private:
     int entry_x_ = 0, entry_y_ = 0, entry_w_ = 0, entry_h_ = 0;
     int game_top_ = 0;  // the game look: the first line shown (it scrolls)
     int game_shown_ = 0;  // the game look: lines the last drawing showed (0: the last drawing was our own look)
+    bool in_pause_ = false;  // the last drawing was over the game's own pause picture (draw_in_pause)
     // The game look cuts the settings into short pages, as the game's own menus: a first page of sections, each with five lines at most.
     // section_ -1: the first page (selected_ is a section); otherwise selected_ is a line of that section.
     bool game_look_ = false;

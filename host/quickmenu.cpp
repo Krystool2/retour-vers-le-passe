@@ -1137,6 +1137,7 @@ void draw_game_text(const GameSkin &skin, const std::string &raw, int height, st
 
 bool Menu::draw_game(int window_width, int window_height, const Values &values, const GameSkin &skin, Picture &out) {
     game_shown_ = 0;
+    in_pause_ = false;
     if (!skin.ready() || page_ == Page::keys) return false;
     // the lines of the page
     std::vector<std::string> lines;
@@ -1167,7 +1168,7 @@ bool Menu::draw_game(int window_width, int window_height, const Values &values, 
             dim.push_back(!usable(i));
         }
     }
-    if (skin.screen && draw_in_pause(window_width, window_height, lines, dim, title, skin, out)) return true;
+    if (skin.screen && draw_in_pause(window_width, window_height, lines, dim, title, skin, out)) return in_pause_ = true;
     const int n = static_cast<int>(lines.size());
     // the frame: the game's pause panel, about the same place and size (four fifths of the picture's height)
     // the whole window, the game's picture dimmed under the frame (the game's own pause menu stays behind, hidden)
@@ -1226,7 +1227,7 @@ bool Menu::draw_game(int window_width, int window_height, const Values &values, 
     out.width = window_width;
     out.height = window_height;
     out.x = out.y = 0;
-    out.rgba.assign(static_cast<std::size_t>(window_width) * window_height, 0xB0100804u);
+    out.rgba.assign(static_cast<std::size_t>(window_width) * window_height, 0xF8100804u);  // almost opaque: the game's own pause menu does not show through
     const int px0 = (window_width - fw) / 2, py0 = (window_height - fh) / 2;
     for (int y = 0; y < fh; ++y)
         for (int x = 0; x < fw; ++x) {
@@ -1325,7 +1326,10 @@ bool Menu::draw_in_pause(int window_width, int window_height, const std::vector<
                 }
         wipe(clean, sw, b, std::max(2, sh / 200));
     }
-    if (word.empty()) return false;  // not the game's pause menu (another screen was shown)
+    if (word.empty()) {  // not the game's pause menu (another screen was shown)
+        std::fprintf(stderr, "[menu] pause picture %d x %d: the game's words not found\n", sw, sh);
+        return false;
+    }
     const std::uint32_t ink = ink_count ? 0xFF000000u | static_cast<std::uint32_t>(ink_sum[0] / ink_count) |
                                               static_cast<std::uint32_t>(ink_sum[1] / ink_count) << 8 | static_cast<std::uint32_t>(ink_sum[2] / ink_count) << 16
                                         : 0xFF301808u;
@@ -1376,7 +1380,7 @@ bool Menu::draw_in_pause(int window_width, int window_height, const std::vector<
         const int w = game_text_width(skin, t, h);
         return w > width ? std::max(6, h * width / std::max(1, w)) : h;
     };
-    if (ps2::dbg::debug) std::fprintf(stderr, "[menu] pause picture %d x %d, the game's words %d px high\n", sw, sh, word.y1 - word.y0 + 1);
+    std::fprintf(stderr, "[menu] pause picture %d x %d, the game's words %d px high\n", sw, sh, word.y1 - word.y0 + 1);
     const int word_h = std::clamp(word.y1 - word.y0 + 1, 6, static_cast<int>(0.034 * sh)), max_w = static_cast<int>(0.44 * sw);
     for (int k = 0; k < shown; ++k) {
         const int i = game_top_ + k;

@@ -791,7 +791,26 @@ bool screen_picture(bool ask, std::vector<std::uint32_t> &pixels, std::uint32_t 
         quick::g_screen_wanted = true;
         return false;
     }
+    // the game waits under the menu: it may present no other picture, the one it last presented is taken (the window asks on the
+    // drawing thread, the one that may read the graphics card, a few frames later)
+    static int polls = 0;
+    if (!quick::g_screen_ready.load() && quick::g_screen_wanted.load() && quick::g_have_regs && ++polls >= 10) {
+        polls = 0;
+        quick::g_screen_wanted = false;
+        std::vector<std::uint32_t> got;
+        std::uint32_t gw = 0, gh = 0;
+        if (gs::display(quick::g_last_regs, got, gw, gh) && gw && gh) {
+            pixels.swap(got);
+            w = gw;
+            h = gh;
+            std::fprintf(stderr, "[menu] pause picture taken again from the last presented frame\n");
+            return true;
+        }
+        std::fprintf(stderr, "[menu] no pause picture: the renderer gave none\n");
+        return false;
+    }
     if (!quick::g_screen_ready.exchange(false)) return false;
+    polls = 0;
     std::lock_guard<std::mutex> hold(quick::g_screen_lock);
     pixels.swap(quick::g_screen);
     w = quick::g_screen_w;

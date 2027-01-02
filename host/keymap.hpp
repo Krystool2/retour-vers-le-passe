@@ -32,7 +32,7 @@ constexpr int kWheelUp = 1010, kWheelDown = 1011;
 
 struct Config {
     std::vector<int> inputs[ActionCount];
-    int mouse_stick = 0;       // 0 the mouse moves no stick, 1 it pushes the left stick, 2 the right stick
+    int mouse_stick = 2;       // (right by default) 0 the mouse moves no stick, 1 it pushes the left stick, 2 the right stick
     double mouse_speed = 1.0;  // 0.1 to 10
     int mouse_invert = 0;      // 0 none, 1 left-right, 2 up-down, 3 both
     double mouse_deadzone = 0; // 0 to 0.9: how far the stick jumps out as soon as the mouse moves

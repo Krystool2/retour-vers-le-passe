@@ -119,6 +119,7 @@ std::vector<std::uint32_t> g_pause_screen;
 std::uint32_t g_pause_screen_w = 0, g_pause_screen_h = 0;
 int g_pause_screen_selected = 0;
 bool g_pause_screen_asked = false;
+int g_pause_screen_tries = 0;  // pictures of the game's pause menu taken again when its words were not found on one (a frame too early)
 bool g_pause_screen_options = false;  // that picture is the game's Options
 std::atomic<int> g_pause_mouse_x{-1}, g_pause_mouse_y{-1};  // the pointer in the game's pause menu (window pixels), for the eye  // Triangle in the game's pause menu: our settings open (on the window's thread)
 // the mouse game in a level, right button held: the pointer is free, the aim's sight is drawn where it is (drawn pixels), and the
@@ -694,6 +695,17 @@ void load_keys() {
         }
     }
     for (const std::string &p : problems) std::fprintf(stderr, "[keys] %s, %s\n", g_keys_path.c_str(), p.c_str());
+    // the mouse plays by default now (the pointer in the menus, the camera in the levels): a file written before, still with the
+    // mouse off, takes it once; a player who turns it off afterwards keeps it off (the file then has the mark)
+    if (have && config.mouse_stick == 0 && text.find("mouse_v2") == std::string::npos) {
+        config.mouse_stick = 2;
+        text = keymap::with_mouse_stick(text, 2) + "\n# mouse_v2 (the mouse plays by default since January 2027)\n";
+        if (std::FILE *out = ps2::os::open(g_keys_path, "w")) {
+            std::fwrite(text.data(), 1, text.size(), out);
+            std::fclose(out);
+        }
+        std::fprintf(stderr, "[keys] the mouse now plays (mouse_stick = right)\n");
+    }
     // keys only (the mouse is left out of the game): a file that still has a mouse button for Square, Triangle or R1 as the app first set
     // them (the left button for Square, the right one for Triangle or R1) takes the keys instead; any other choice of the player stays
     {
@@ -1633,7 +1645,7 @@ void mouse_cursor() {
     // the school, the factory, Jeremy's computer: with the keyboard, the eye is always there and goes where the mouse goes
     const bool paused = ps2::lyoko::pause_menu_open();
     const bool pointer_place = (where == 1 || where == 4 || where == 6 || where == 7 || where == 8 || paused) && ps2::lyoko::pad_style() == 1 && g_keys.mouse_stick == 2 &&
-                               (!ps2::lyoko::place_pointer_on() || where == 4 || ps2::lyoko::place_menu_open());  // the game draws its own eye where its pointer is (place_pointer), not in Jeremy's computer nor in its menus
+                               (!ps2::lyoko::place_pointer_on() || where == 4 || ps2::lyoko::place_menu_open() || ps2::lyoko::options_open());  // the game draws its own eye where its pointer is (place_pointer), not in Jeremy's computer nor in its menus
     if (pointer_place != was_pointer) {
         was_pointer = pointer_place;
         apply_mouse_mode();
@@ -1666,7 +1678,7 @@ void mouse_cursor() {
             } else if (fx > 0.22 && fx < 0.78 && line >= 0 && line < 5 && line != ps2::lyoko::pause_selection())
                 ps2::lyoko::set_pause_selection(line);
         }
-        if (!paused && ps2::lyoko::place_menu_open() && (mx != shown_x || my != shown_y)) {  // the school's own menus, as the pause's
+        if (!paused && (ps2::lyoko::place_menu_open() || ps2::lyoko::options_open()) && (mx != shown_x || my != shown_y)) {  // the school's own menus, as the pause's
             const double fx = g_pointer_fx, fy = g_pointer_fy;
             if (ps2::lyoko::options_open()) {
                 const int option = options_line(fx, fy);
@@ -2087,6 +2099,19 @@ quickmenu::GameSkin game_skin() {
     return skin;
 }
 
+// the graphics the PCSX2 renderer draws with, for the menu's line (the launcher's choice on Windows, PS2_GS_API)
+const char *renderer_name() {
+#if defined(__APPLE__)
+    return "PCSX2, Metal";
+#elif defined(_WIN32)
+    const char *api = std::getenv("PS2_GS_API");
+    const std::string a = api ? api : "";
+    return a == "d3d11" ? "PCSX2, Direct3D 11" : a == "vulkan" ? "PCSX2, Vulkan" : "PCSX2, Direct3D 12";
+#else
+    return "PCSX2, Vulkan";
+#endif
+}
+
 void menu_paint(bool show_again = true) {
     if (show_again) g_menu_redraw = true;
     g_overlay_on = g_menu.is_open() || !g_note_text.empty();
@@ -2101,7 +2126,7 @@ void menu_paint(bool show_again = true) {
         quickmenu::Values v;
         pad_words(v.ok_word, v.back_word);
         v.look = keymap::look_name(g_look);
-        v.renderer = ps2::gs::backend_on() ? "PCSX2, Metal" : lang::tr("ancien");
+        v.renderer = ps2::gs::backend_on() ? renderer_name() : lang::tr("ancien");
         v.scale_now = g_scale_now;
         v.scale_next = g_scale_next;
         v.scale_locked = false;
@@ -2134,6 +2159,10 @@ void menu_paint(bool show_again = true) {
         }
         g_menu.set_game_look(skin.ready());
         if (!g_menu.draw_game(w, h, v, skin, g_menu_picture)) g_menu.draw(w, h, v, g_menu_picture);
+        if (skin.screen && !g_menu.drawn_in_pause() && !g_pause_screen_asked && g_pause_screen_tries < 30) {  // another picture, a frame later
+            ++g_pause_screen_tries;
+            g_pause_screen_asked = !ps2::screen_picture(true, g_pause_screen, g_pause_screen_w, g_pause_screen_h);
+        }
         // the keyboard and the mouse: the eye of the Wii version in place of the system's pointer, where the pointer is
         const ps2::lyoko::cursor::Sprite &look = ps2::lyoko::cursor::get(ps2::lyoko::cursor::kEye);
         if (ps2::lyoko::pad_style() == 1 && g_keys.mouse_stick == 2 && !look.rgba.empty()) {
@@ -2218,6 +2247,7 @@ void open_menu(const char *why) {
     g_pause_screen.clear();
     g_pause_screen_w = g_pause_screen_h = 0;
     g_pause_screen_asked = false;
+    g_pause_screen_tries = 0;
     g_pause_screen_options = ps2::lyoko::options_open();
     if (ps2::lyoko::pause_menu_open() || g_pause_screen_options) {  // opened from the game's pause menu or its Options: take its picture
         g_pause_screen_selected = g_pause_screen_options ? ps2::lyoko::options_selection() : ps2::lyoko::pause_selection();
@@ -2657,9 +2687,12 @@ void show_notice() {
 // PS2_HITCH_LOG=<ms>: SDL_PollEvent also pumps the system's messages and looks for controllers; say when it, or the handling of
 // one event, took long (docs/hitches.md).
 void note_pad_style(const SDL_Event &e) {  // what the player touched last, for the buttons' names (pad_style)
-    if (e.type == SDL_KEYDOWN) ps2::lyoko::g_pad_used = 1;
+    static int moved = 0;  // the mouse counts as the keyboard's (the pointer then shows): a click, or a real move (not a nudge)
+    if (e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN) ps2::lyoko::g_pad_used = 1, moved = 0;
+    else if (e.type == SDL_MOUSEMOTION && ps2::lyoko::g_pad_used.load() != 1 && (moved += std::abs(e.motion.xrel) + std::abs(e.motion.yrel)) > 40)
+        ps2::lyoko::g_pad_used = 1, moved = 0;
     else if (e.type == SDL_CONTROLLERBUTTONDOWN)
-        if (SDL_GameController *pad = SDL_GameControllerFromInstanceID(e.cbutton.which)) ps2::lyoko::g_pad_used = style_of(pad);
+        if (SDL_GameController *pad = SDL_GameControllerFromInstanceID(e.cbutton.which)) ps2::lyoko::g_pad_used = style_of(pad), moved = 0;
 }
 
 bool timed_poll_event(SDL_Event &e) {
@@ -3283,6 +3316,9 @@ bool open_window(bool fullscreen) {
     // the buttons by their place, whatever the controller prints on them: the bottom one is the PS2's cross on every controller (a
     // Nintendo one too, where it says B)
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
+#ifdef _WIN32
+    SDL_SetHint("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2");  // the window in the screen's own pixels: Windows does not enlarge a small one (blurred)
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;
